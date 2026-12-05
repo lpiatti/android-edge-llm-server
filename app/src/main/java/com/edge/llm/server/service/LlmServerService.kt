@@ -12,8 +12,10 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import com.edge.llm.server.api.AdminPinStore
 import com.edge.llm.server.api.ApiKeyStore
 import com.edge.llm.server.api.edgeApiModule
+import com.edge.llm.server.model.InferenceBackend
 import com.edge.llm.server.model.ModelManager
 import com.edge.llm.server.model.RequestQueue
 import com.edge.llm.server.util.ServerConsole
@@ -107,6 +109,10 @@ class LlmServerService : Service() {
 
         val prefs = getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE)
         ApiKeyStore.apiKey = prefs.getString("api_key", null)?.trim()?.ifEmpty { null }
+        AdminPinStore.pin = prefs.getString("admin_pin", AdminPinStore.DEFAULT_PIN)
+            ?.trim()
+            ?.ifEmpty { AdminPinStore.DEFAULT_PIN }
+            ?: AdminPinStore.DEFAULT_PIN
 
         // 1. Promote to Foreground Service
         startForegroundNotification()
@@ -119,20 +125,32 @@ class LlmServerService : Service() {
 
         // Auto-load model configuration from SharedPreferences on service startup
         val isMock = prefs.getBoolean("is_mock_engine", true)
-        val isGpu = prefs.getBoolean("is_gpu_backend", false)
+        val savedBackendStr = prefs.getString("selected_backend", null)
+        val backend = when (savedBackendStr?.uppercase()) {
+            "GPU" -> InferenceBackend.GPU
+            "NPU" -> InferenceBackend.NPU
+            "CPU" -> InferenceBackend.CPU
+            else -> if (prefs.getBoolean("is_gpu_backend", false)) InferenceBackend.GPU else InferenceBackend.CPU
+        }
         val modelPath = prefs.getString("selected_model_path", null)
-        val maxNumTokens = prefs.getInt("max_num_tokens", 0).takeIf { it > 0 }
+        val maxNumTokens = prefs.getInt("max_num_tokens", ModelManager.DEFAULT_MAX_NUM_TOKENS)
+            .takeIf { it > 0 } ?: ModelManager.DEFAULT_MAX_NUM_TOKENS
 
         if (!isMock && ModelManager.hasStaleLoadingMarker(filesDir)) {
             // The last native load killed the process: do not retry automatically (crash loop on boot).
-            ServerConsole.log("LlmServerService: Previous model load was interrupted (likely OOM). Auto-restore skipped; load the model manually from the ENGINE tab.")
+            ServerConsole.log("LlmServerService: Previous model load was interrupted (likely OOM). Auto-restore skipped; load the model manually from CONTROL or /ui.")
         } else if (!ModelManager.isModelLoaded && !ModelManager.isLoading) {
-            ServerConsole.log("LlmServerService: Auto-restoring saved model configuration (isMock=$isMock, path=$modelPath, useGpu=$isGpu)...")
+            ServerConsole.log("LlmServerService: Auto-restoring saved model (isMock=$isMock, path=$modelPath, backend=$backend, ctx=$maxNumTokens)...")
             Thread {
                 try {
                     kotlinx.coroutines.runBlocking {
-                        val cacheDir = ModelManager.getPrivateCacheDirectory(this@LlmServerService).absolutePath
-                        ModelManager.loadModel(modelPath, isMock, isGpu, cacheDir, maxNumTokens)
+                        ModelManager.loadModel(
+                            modelPath = modelPath,
+                            useMock = isMock,
+                            backend = backend,
+                            maxNumTokens = maxNumTokens,
+                            context = this@LlmServerService
+                        )
                     }
                     ServerConsole.log("LlmServerService: Saved model auto-restored successfully.")
                 } catch (e: Exception) {
@@ -146,9 +164,10 @@ class LlmServerService : Service() {
                             java.io.PrintStream(fos).use { ps ->
                                 ps.println("ENGINE AUTO-RESTORE FAILURE - ${java.util.Date()}")
                                 ps.println("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})")
+                                ps.println("Backend: $backend | CTX: $maxNumTokens")
                                 ps.println("Error: $errorMsg")
-                                if (isGpu) {
-                                    ps.println("\nTip: Auto-restore failed in GPU mode. Try launching CPU mode in UI.")
+                                if (backend == InferenceBackend.GPU) {
+                                    ps.println("\nTip: Auto-restore failed in GPU mode. Try launching CPU mode or lower CTX (1K/2K).")
                                 }
                             }
                         }
@@ -277,7 +296,7 @@ class LlmServerService : Service() {
             }
             val started = startTime.time
             serverEngine = embeddedServer(CIO, port = 8080, host = bindHost) {
-                edgeApiModule(appVersion, started) { activeRequestQueue }
+                edgeApiModule(applicationContext, appVersion, started) { activeRequestQueue }
             }.start(wait = false)
             ServerConsole.log("Server listening successfully at http://$bindHost:8080 (API key ${if (ApiKeyStore.isEnabled) "REQUIRED" else "not set: open access"})")
         } catch (e: Exception) {
@@ -310,13 +329,7 @@ class LlmServerService : Service() {
         
         releaseLocks()
         activeRequestQueue = null
-        try {
-            ModelManager.purgeCacheFiles(this)
-            ModelManager.trimMemoryAndCollectGarbage()
-        } catch (e: Exception) {
-            ServerConsole.log("Warning cleaning cache on service destroy: ${e.message}")
-        }
-        ServerConsole.log("LlmServerService destroyed successfully.")
+        ServerConsole.log("LlmServerService destroyed (1-model GPU cache preserved).")
     }
 
     override fun onBind(intent: Intent?): IBinder? {

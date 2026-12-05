@@ -1,5 +1,6 @@
 package com.edge.llm.server.api
 
+import android.content.Context
 import com.edge.llm.server.model.ConversationPlanner
 import com.edge.llm.server.model.FinishReason
 import com.edge.llm.server.model.GenerationEvent
@@ -54,7 +55,7 @@ object ApiKeyStore {
     val isEnabled: Boolean get() = !apiKey.isNullOrBlank()
 }
 
-class ModelNotLoadedException : Exception("No model is currently loaded. Load a model in the ENGINE tab first.")
+class ModelNotLoadedException : Exception("No model is currently loaded. Load a model in the CONTROL tab or Web UI (/ui) first.")
 
 private enum class ErrorStyle { OPENAI, OLLAMA }
 
@@ -79,9 +80,9 @@ private class RunMetrics(val startMs: Long = System.currentTimeMillis()) {
 }
 
 /**
- * Installs every HTTP endpoint (OpenAI + Ollama + service). The contract is docs/api-contract.md.
+ * Installs every HTTP endpoint (OpenAI + Ollama + Edge helpers + Admin/Web UI). The contract is docs/api-contract.md.
  */
-fun Application.edgeApiModule(appVersion: String, startTimeMs: Long, queueProvider: () -> RequestQueue?) {
+fun Application.edgeApiModule(context: Context, appVersion: String, startTimeMs: Long, queueProvider: () -> RequestQueue?) {
     install(ContentNegotiation) { json(ApiJson) }
 
     routing {
@@ -134,8 +135,13 @@ fun Application.edgeApiModule(appVersion: String, startTimeMs: Long, queueProvid
             }
         }
 
-        post("/v1/embeddings") { notImplemented(call, ErrorStyle.OPENAI, "Embeddings are not supported yet (see docs/backlog.md).") }
         post("/v1/completions") { notImplemented(call, ErrorStyle.OPENAI, "Legacy completions are not supported; use /v1/chat/completions.") }
+
+        // ---------------- Edge Helper Services & Web UI / Admin ----------------
+
+        installEdgeServiceRoutes { authorized(it, ErrorStyle.OPENAI) }
+        installAdminRoutes(context, appVersion, startTimeMs, queueProvider)
+        installWebUiRoutes(context)
 
         // ---------------- Ollama ----------------
 

@@ -4,46 +4,45 @@
 
 ## Obiettivo
 
-Server LLM su Android, sempre attivo, con API OpenAI e Ollama compatibili al punto che
-client reali (SDK `openai`, Open WebUI, un harness agentico) funzionano senza
-adattamenti; ottimizzato per la latenza; UI minimale per controllo e collaudo.
+Server AI edge Android-native sempre attivo (24/7 su AC/Wi-Fi), con:
+1. API OpenAI e Ollama complete per modelli LLM 2B–4B (`.litertlm` via LiteRT-LM);
+2. UI Android minimale stile appliance (`CONTROL` | `LOGS`, crash diagnostics conservata) + mini Web UI HTML embedded (`/ui`) protetta da PIN LAN (`1357`);
+3. Micro-servizi "aiutanti" indipendenti su CPU per altri LLM: `/v1/embeddings` (modelli ONNX selezionabili) e `/v1/anonymize` + `/v1/deanonymize` (regole italiane + NER ONNX opzionale).
 
-**Criterio di riuscita:** matrice di [`docs/api-contract.md`](docs/api-contract.md) §0
-tutta ✅ (o ⛔ dichiarato), verificata con client reali su dispositivo fisico, APK
-compilato dalla CI.
+**Criterio di riuscita:** APK `2.1.0` compilato e verificato in CI su GitHub Actions (`dev-latest`), stabile su dispositivo fisico in GPU/CPU e utilizzabile via Web UI e API standard.
 
 ## Stato attuale
 
-Tag **`v1`** (commit `2e73844`, merge PR #8) = primo traguardo. In corso **v2** (app 2.0.0)
-nella PR #9 sul branch `claude/llm-edge-devices-onnx-gguf-75v46c`:
-- M0 riordino documentale: fatto.
-- M1–M6 codice pronto, coperto da test JVM, **non ancora collaudato su device**:
-  API OpenAI/Ollama complete secondo la matrice di `docs/api-contract.md`, tool calling
-  nativo LiteRT-LM, `stop`/`max_tokens`/JSON/usage, riuso del KV-cache tra richieste,
-  API key opzionale, pre-flight RAM e crash marker, selettore CTX.
-- M7 parziale: tab TEST con `[ BENCHMARK ]` e `[ TOOL CALL ]`; split di `MainActivity.kt` rinviato.
-
-Da verificare: CI verde sulla PR #9, poi collaudo su device (Pixel 9, Galaxy S20 FE).
+Branch **`feature/v2-webui-edge-services`** (basato sul lavoro `v2` della PR #9, app `2.1.0` / `versionCode 3`):
+- **Motore LLM & GPU:** `litertlm-android:0.20.1` + Kotlin `2.3.21` + Ktor `3.4.3`; `maxNumTokens` passato esplicitamente a `EngineConfig` (default `2048`, opzioni `1K/2K/4K/8K`); slot cache compilata GPU 1-modello persistente; zero-copy rigoroso in `UriHelper`; rimossi Deep Sweep e copia multi-GB in cache; conservati `crash_log.txt` e `loading.marker`.
+- **UI Android snellita:** `MainActivity.kt` ridotta a 2 tab (`CONTROL` | `LOGS`) con stato daemon, indirizzo `/ui`, PIN LAN (`1357`), selettore modello `.litertlm`, `CPU/GPU/NPU`, `CTX`, audit RAM e pulizia manuale cache GPU.
+- **Web UI (`/ui`) & Admin API (`/admin/*`):** pannello HTML/JS/CSS embedded servito da Ktor (PIN `X-Admin-Pin`), controllo modelli LLM/ONNX, chat streaming, tester anonimizzatore/embedding, log live.
+- **Edge Helpers (`onnxruntime-android:1.32.0`):**
+  - `POST /v1/embeddings` (OpenAI-compatibile, modelli selezionabili in `/sdcard/Download/llm-server/models/onnx/`).
+  - `POST /v1/anonymize` e `POST /v1/deanonymize` (regole italiane CF/P.IVA/IBAN/email/telefono/carta/IP + NER ONNX opzionale).
+- **Test JVM:** `RequestQueueTest`, `ConversationPlannerTest`, `GenerationPipelineTest`, `ApiMappingTest`, `PiiAnonymizerTest`, `WordPieceTokenizerTest`, `AdminAuthTest`.
 
 ## Prossimo passo
 
-1. CI verde sulla PR #9 (l'agente corregge finché serve).
-2. Collaudo di Luigi con l'APK della CI (link fisso: https://github.com/lpiatti/android-edge-llm-server/releases/download/dev-latest/edge-llm-server-debug.apk): tab TEST → `[ TOOL CALL ]` (atteso 4/4 PASS) e
-   `[ BENCHMARK ]` con GPU ON e OFF; incollare le tabelle nella PR.
-3. Con i numeri: aggiornare "Misure" e decidere sul pivot (`docs/api-contract.md` §6).
+1. Verificare CI verde su PR verso `main` e scaricare l'APK dalla pre-release `dev-latest`:
+   https://github.com/lpiatti/android-edge-llm-server/releases/download/dev-latest/edge-llm-server-debug.apk
+2. Collaudo su telefono:
+   - Avviare server e aprire `http://<IP_TELEFONO>:8080/ui` dal browser (PIN default `1357`).
+   - Caricare modello `.litertlm` 2B/4B in `GPU` con `CTX 2K`: verificare stabilità e riavvio rapido grazie allo slot cache 1-modello.
+   - Testare `Edge Helpers` (anonimizzazione italiana immediata + caricamento di una cartella ONNX in `/sdcard/Download/llm-server/models/onnx/`).
 
 ## Misure
 
 | Device | Backend | Modello | TTFT ~500 tok | TTFT ~2000 tok | TTFT ~4000 tok | Decode tok/s |
 |---|---|---|---|---|---|---|
-| — | — | — | da misurare (M1) | | | |
+| — | — | — | da misurare su device | | | |
 
 ## Decisioni e vincoli attivi
 
-- Nessun build locale: compilazione e test solo via GitHub Actions, su PR verso `main`.
-- LiteRT-LM 0.16.1 unico motore, usato con l'API nativa (storico, tool, JSON); altri motori solo su bisogno concreto (backlog).
-- Server stateless; una sola inferenza alla volta (RequestQueue).
-- UI programmatica Kotlin, stile TUI; separazione ENGINE/DAEMON conservata.
+- Nessun build locale: compilazione, test JVM e APK solo via GitHub Actions CI.
+- LiteRT-LM `0.20.1` per LLM `.litertlm`; ONNX Runtime Mobile `1.32.0` su CPU per micro-modelli helper selezionabili.
+- Server stateless su API LLM (`RequestQueue` single-worker); coda separata per embedding/NER.
+- Web UI `/ui` e route `/admin/*` protette da PIN LAN (default `1357`); API `/v1/*` e `/api/*` con API key opzionale.
 - Licenza PolyForm Noncommercial 1.0.0.
 
 ## Richieste attive

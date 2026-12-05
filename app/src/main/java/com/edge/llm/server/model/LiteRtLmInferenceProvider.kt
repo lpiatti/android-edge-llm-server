@@ -39,10 +39,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class LiteRtLmInferenceProvider(
     private val modelPath: String,
-    private val useGpu: Boolean = false,
+    private val backend: InferenceBackend = InferenceBackend.CPU,
     private val cacheDir: String? = null,
-    private val maxNumTokens: Int? = null
+    private val maxNumTokens: Int = DEFAULT_MAX_NUM_TOKENS,
+    private val nativeLibraryDir: String? = null
 ) : InferenceProvider {
+
+    companion object {
+        const val DEFAULT_MAX_NUM_TOKENS = 2048
+    }
 
     private data class Fingerprint(
         val system: String?,
@@ -61,14 +66,33 @@ class LiteRtLmInferenceProvider(
     override suspend fun initialize(): Boolean {
         val file = File(modelPath)
         if (!file.exists()) throw Exception("Model file does not exist at absolute path: $modelPath")
+        val effectiveMaxTokens = maxNumTokens.coerceAtLeast(512)
         ServerConsole.log(
             LogCategory.ENGINE,
-            "LiteRT-LM: Loading ${file.name} (${file.length() / 1024 / 1024} MB, GPU=$useGpu, " +
-                "maxNumTokens=${maxNumTokens ?: "model default"}, cacheDir=${cacheDir ?: "default"})..."
+            "LiteRT-LM: Loading ${file.name} (${file.length() / 1024 / 1024} MB, backend=$backend, " +
+                "maxNumTokens=$effectiveMaxTokens, cacheDir=${cacheDir ?: "default"})..."
         )
         if (!cacheDir.isNullOrEmpty()) File(cacheDir).mkdirs()
-        val backend = if (useGpu) Backend.GPU() else Backend.CPU()
-        val newEngine = Engine(EngineConfig(modelPath = modelPath, backend = backend, maxNumTokens = maxNumTokens, cacheDir = cacheDir))
+        val sdkBackend = when (backend) {
+            InferenceBackend.CPU -> Backend.CPU()
+            InferenceBackend.GPU -> Backend.GPU()
+            InferenceBackend.NPU -> {
+                if (!nativeLibraryDir.isNullOrBlank()) {
+                    Backend.NPU(nativeLibraryDir = nativeLibraryDir)
+                } else {
+                    ServerConsole.log(LogCategory.ENGINE, "LiteRT-LM: NPU requested without nativeLibraryDir, falling back to CPU.")
+                    Backend.CPU()
+                }
+            }
+        }
+        val newEngine = Engine(
+            EngineConfig(
+                modelPath = modelPath,
+                backend = sdkBackend,
+                maxNumTokens = effectiveMaxTokens,
+                cacheDir = cacheDir
+            )
+        )
         newEngine.initialize()
         engine = newEngine
         ServerConsole.log(LogCategory.ENGINE, "LiteRT-LM: Engine initialized for ${file.name}.")

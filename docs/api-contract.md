@@ -32,7 +32,9 @@ Legend: ✅ verified on device · 🔬 implemented + JVM-tested, device check pe
 | — `n > 1` | ⛔ | 400. `logprobs` ignored. |
 | Error format (§7) | 🔬 | |
 | Auth (§5) | 🔬 | |
-| `/v1/embeddings`, `/v1/completions` | ⛔ | 501. |
+| `/v1/embeddings` | 🔬 | OpenAI-compatible embeddings backed by selectable CPU ONNX models (`models/onnx/`). |
+| `/v1/anonymize`, `/v1/deanonymize` | 🔬 | Hybrid Italian PII rules (CF, P.IVA, IBAN, Email, Phone, Card, IP) + optional ONNX NER. |
+| `/v1/completions` | ⛔ | 501 (legacy completions unsupported). |
 
 ### Ollama
 
@@ -47,11 +49,13 @@ Legend: ✅ verified on device · 🔬 implemented + JVM-tested, device check pe
 | `POST /api/generate` | 🔬 | `system` + `prompt`; empty prompt = load check. |
 | `pull`, `push`, `create`, `copy`, `delete`, `embed(dings)` | ⛔ | 501. |
 
-### Service endpoints
+### Service & Web Control endpoints
 
 | Endpoint | Status | Notes |
 |---|---|---|
 | `GET /health` | 🔬 | Always unauthenticated; reports model and `auth_required`. |
+| `GET /ui` | 🔬 | Embedded control panel HTML/JS/CSS (or `getExternalFilesDir/webui/index.html` override). |
+| `/admin/*` | 🔬 | Remote control (`/admin/status`, `/admin/models`, `/admin/model/load`, `/admin/onnx/*`, `/admin/logs`, `/admin/cache/clear`). Protected by LAN PIN (`X-Admin-Pin`, default `1357`). |
 
 ## 1. Statelessness (fundamental)
 
@@ -136,8 +140,6 @@ Every milestone that changes the API adds:
 
 ## 9. Out of scope (for "complete")
 
-- `/v1/embeddings`, `/api/embed` (need a second loaded model) → backlog.
 - Legacy `/v1/completions`.
 - Image/audio input, even though Gemma 4 is multimodal → backlog.
 - Ollama model management (`pull`, `create`, `delete`, …).
-- Web UI and `/admin/*` endpoints → backlog.

@@ -5,8 +5,8 @@
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android") version "2.2.0"
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.2.0"
+    id("org.jetbrains.kotlin.android") version "2.3.21"
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.3.21"
 }
 
 android {
@@ -28,8 +28,8 @@ android {
         targetSdk = 34
         
         // Version codes for app updates
-        versionCode = 2
-        versionName = "2.0.0"
+        versionCode = 3
+        versionName = "2.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -66,19 +66,22 @@ dependencies {
     implementation("com.google.android.material:material:1.11.0")
 
     // Ktor Server Core & CIO Engine
-    implementation("io.ktor:ktor-server-core:3.0.3")
-    implementation("io.ktor:ktor-server-cio:3.0.3")
+    implementation("io.ktor:ktor-server-core:3.4.3")
+    implementation("io.ktor:ktor-server-cio:3.4.3")
     
     // Ktor Content Negotiation and Kotlinx JSON serialization
-    implementation("io.ktor:ktor-server-content-negotiation:3.0.3")
-    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.3")
+    implementation("io.ktor:ktor-server-content-negotiation:3.4.3")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.4.3")
 
-    // Kotlinx Coroutines explicitly aligned to 1.11.0 to eliminate NoSuchMethodError in LiteRT-LM 0.16.1 (Issue #2812 / #3334)
+    // Kotlinx Coroutines explicitly aligned to 1.11.0
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     // Official LiteRT-LM Android SDK for on-device inference
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+
+    // ONNX Runtime Mobile for selectable CPU embeddings and NER/PII models
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
     // Basic Testing Frameworks (needed for standard template structure)
     testImplementation("junit:junit:4.13.2")

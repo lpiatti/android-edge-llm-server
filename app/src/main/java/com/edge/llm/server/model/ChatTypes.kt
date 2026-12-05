@@ -7,6 +7,8 @@ package com.edge.llm.server.model
 
 enum class TurnRole { SYSTEM, USER, ASSISTANT, TOOL }
 
+enum class InferenceBackend { CPU, GPU, NPU }
+
 /** A tool call produced by the model (or echoed back by the client in the history). */
 data class ToolCallData(
     val id: String,

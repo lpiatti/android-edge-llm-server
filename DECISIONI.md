@@ -91,3 +91,14 @@ Le voci superate non si cancellano: una voce successiva lo dichiara.
 - **Decisione:** gli endpoint `/api/*` rispondono agli errori con il formato Ollama `{"error": "..."}` e trattano `stream` assente come `true`, come Ollama.
 - **Perché:** i client Ollama (Open WebUI, librerie `ollama`) si aspettano quel formato e quel default; la versione precedente rispondeva non in streaming se `stream` mancava.
 - **Alternativa scartata:** formato errori OpenAI anche su `/api/*` (previsto nella prima stesura del contratto).
+
+---
+
+## 2026-12-05 — v2.1: Fix GPU cache/CTX, UI Android snella + Web UI con PIN, ONNX Embeddings e Anonimizzatore PII
+- **Decisione:**
+  1. Prosecuzione dalla base `v2` (PR #9) sul branch `feature/v2-webui-edge-services`, aggiornando `litertlm-android` a `0.20.1`, Kotlin a `2.3.21`, Ktor a `3.4.3` e aggiungendo `onnxruntime-android:1.32.0`.
+  2. Gestione GPU/RAM esplicita: `maxNumTokens` sempre passato a `EngineConfig` (default `2048`, selezionabile `1K/2K/4K/8K`) + slot cache compilata **1-modello** persistente in `cacheDir/litertlm_cache` (svuotata solo al cambio modello o su comando esplicito) + rimozione definitiva del fallback di copia multi-GB in `UriHelper` e rimozione di Deep Sweep / `System.gc()` / `KILL_BACKGROUND_PROCESSES`.
+  3. UI Android (`MainActivity.kt`) snellita a 2 tab essenziali (`CONTROL` | `LOGS`) stile appliance, conservando al 100% `crash_log.txt` e `loading.marker`; tutta la gestione avanzata, chat streaming, test e log vivono nella Web UI HTML/JS/CSS embedded (`GET /ui`), protetta su LAN da PIN admin (default `1357`, modificabile).
+  4. Micro-servizi "aiutanti" su CPU separati dalla coda LLM: `/v1/embeddings` OpenAI-compatibile con modelli ONNX selezionabili da `/sdcard/Download/llm-server/models/onnx/`, e `/v1/anonymize` + `/v1/deanonymize` con motore ibrido (regole deterministiche italiane CF/P.IVA/IBAN/email/telefono/carta/IP + modello NER ONNX opzionale).
+- **Perché:** l'assenza di `maxNumTokens` e la cancellazione continua della cache shader OpenCL causavano picchi di RAM e crash GPU rispetto a Google AI Edge Gallery; mantenere la UI Android essenziale e spostare il cockpit nella Web UI evita di gonfiare `MainActivity.kt` (>3.500 righe); ONNX Runtime su CPU abilita micro-modelli specializzati e intercambiabili senza competere con la GPU dell'LLM.
+- **Alternativa scartata:** chiusura del progetto o replicazione dell'app Gallery su Android; uso dell'LLM 2B per embedding/anonimizzazione al posto di regole + ONNX dedicati.
