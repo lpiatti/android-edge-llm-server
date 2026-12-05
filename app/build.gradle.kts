@@ -79,8 +79,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
-    // Official LiteRT-LM Android SDK for on-device inference
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+    // Official LiteRT-LM Android SDK for on-device inference (0.18.1 aligned with Google AI Edge Gallery & AGP 8.2 D8)
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.1")
 
     // ONNX Runtime Mobile for selectable CPU embeddings and NER/PII models
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")

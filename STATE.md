@@ -14,7 +14,7 @@ Server AI edge Android-native sempre attivo (24/7 su AC/Wi-Fi), con:
 ## Stato attuale
 
 Branch **`feature/v2-webui-edge-services`** (basato sul lavoro `v2` della PR #9, app `2.1.0` / `versionCode 3`):
-- **Motore LLM & GPU:** `litertlm-android:0.20.1` + Kotlin `2.3.21` + Ktor `3.4.3`; `maxNumTokens` passato esplicitamente a `EngineConfig` (default `2048`, opzioni `1K/2K/4K/8K`); slot cache compilata GPU 1-modello persistente; zero-copy rigoroso in `UriHelper`; rimossi Deep Sweep e copia multi-GB in cache; conservati `crash_log.txt` e `loading.marker`.
+- **Motore LLM & GPU:** `litertlm-android:0.18.1` + Kotlin `2.3.21` + Ktor `3.4.3`; `maxNumTokens` passato esplicitamente a `EngineConfig` (default `2048`, opzioni `1K/2K/4K/8K`); slot cache compilata GPU 1-modello persistente; zero-copy rigoroso in `UriHelper`; rimossi Deep Sweep e copia multi-GB in cache; conservati `crash_log.txt` e `loading.marker`.
 - **UI Android snellita:** `MainActivity.kt` ridotta a 2 tab (`CONTROL` | `LOGS`) con stato daemon, indirizzo `/ui`, PIN LAN (`1357`), selettore modello `.litertlm`, `CPU/GPU/NPU`, `CTX`, audit RAM e pulizia manuale cache GPU.
 - **Web UI (`/ui`) & Admin API (`/admin/*`):** pannello HTML/JS/CSS embedded servito da Ktor (PIN `X-Admin-Pin`), controllo modelli LLM/ONNX, chat streaming, tester anonimizzatore/embedding, log live.
 - **Edge Helpers (`onnxruntime-android:1.32.0`):**
@@ -40,7 +40,7 @@ Branch **`feature/v2-webui-edge-services`** (basato sul lavoro `v2` della PR #9,
 ## Decisioni e vincoli attivi
 
 - Nessun build locale: compilazione, test JVM e APK solo via GitHub Actions CI.
-- LiteRT-LM `0.20.1` per LLM `.litertlm`; ONNX Runtime Mobile `1.32.0` su CPU per micro-modelli helper selezionabili.
+- LiteRT-LM `0.18.1` per LLM `.litertlm`; ONNX Runtime Mobile `1.32.0` su CPU per micro-modelli helper selezionabili.
 - Server stateless su API LLM (`RequestQueue` single-worker); coda separata per embedding/NER.
 - Web UI `/ui` e route `/admin/*` protette da PIN LAN (default `1357`); API `/v1/*` e `/api/*` con API key opzionale.
 - Licenza PolyForm Noncommercial 1.0.0.

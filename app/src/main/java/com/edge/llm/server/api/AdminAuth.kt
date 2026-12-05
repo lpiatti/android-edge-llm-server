@@ -3,7 +3,7 @@ package com.edge.llm.server.api
 import java.security.MessageDigest
 
 /**
- * LAN Admin PIN store used to protect /admin/* endpoints and Web UI remote controls.
+ * LAN Admin PIN store used to protect /admin/ endpoints and Web UI remote controls.
  * Default PIN is "1357" and can be changed from the Android UI or Web UI.
  * Pure Kotlin (no Android deps) so it can be unit-tested on the JVM.
  */
