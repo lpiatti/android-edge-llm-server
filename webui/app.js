@@ -9,6 +9,7 @@ let chatHistory = [];
 let catalogData = { onnx_models: [], llm_models: [] };
 let hubFilter = "all";
 let pollTimer = null;
+let lastDownloadedTargetPage = null;
 
 function getPin() { return localStorage.getItem(LS_PIN) || ""; }
 function getApiKey() { return (document.getElementById("apiKeyInput")?.value || localStorage.getItem(LS_API_KEY) || "").trim(); }
@@ -89,6 +90,8 @@ function go(page) {
   if (location.hash !== "#" + page) history.replaceState(null, "", "#" + page);
   if (page === "logs") loadLogs();
   if (page === "settings") checkUiUpdates();
+  if (page === "tts") loadTtsVoices();
+  if (page === "diagnostics") loadCrashLog();
 }
 
 window.addEventListener("hashchange", () => {
@@ -140,7 +143,10 @@ async function refreshStatus() {
     const freeGb = (s.ram.avail_mb / 1024).toFixed(1);
     const totGb = (s.ram.total_mb / 1024).toFixed(1);
     document.getElementById("hdrRam").textContent = "RAM: " + freeGb + "/" + totGb + " GB free";
-    document.getElementById("hdrEdge").textContent = "Emb: " + (s.edge.embedding_loaded ? s.edge.embedding_model : "off") + " | NER: " + (s.edge.ner_loaded ? "on" : "off");
+    document.getElementById("hdrEdge").textContent =
+      "Emb: " + (s.edge.embedding_loaded ? s.edge.embedding_model : "off") +
+      " | Rnk: " + (s.edge.reranker_loaded ? s.edge.reranker_model : "off") +
+      " | NER: " + (s.edge.ner_loaded ? "on" : "off");
 
     // Dashboard cards
     const banner = document.getElementById("hwAdviceBanner");
@@ -160,6 +166,7 @@ async function refreshStatus() {
     document.getElementById("dTtft").textContent = `TTFT: ${s.stats.last_ttft_ms} ms | Queue: ${s.stats.queued_requests}/4 | Reqs: ${s.stats.total_requests}`;
     document.getElementById("dPii").textContent = "PII: " + s.edge.anonymizer_mode;
     document.getElementById("dEmb").textContent = "Embeddings: " + (s.edge.embedding_loaded ? `${s.edge.embedding_model} (${s.edge.embedding_dim}d)` : "Unloaded");
+    document.getElementById("dRerank").textContent = "Reranker: " + (s.edge.reranker_loaded ? s.edge.reranker_model : "Unloaded") + " | TTS/OCR: Ready";
     const cacheMb = (s.ram.gpu_cache_bytes / (1024 * 1024)).toFixed(1);
     document.getElementById("dCache").textContent = "GPU Cache: " + cacheMb + " MB";
     document.getElementById("cacheMeta").textContent = `${cacheMb} MB used — preserved across restarts for the same model, cleared automatically when switching models.`;
@@ -171,6 +178,9 @@ async function refreshStatus() {
     document.getElementById("embStatus").textContent = s.edge.embedding_loaded
       ? `Loaded: ${s.edge.embedding_model} (dim=${s.edge.embedding_dim})`
       : "Unloaded" + (s.edge.embedding_error ? " — " + s.edge.embedding_error : "");
+    document.getElementById("rerankStatus").textContent = s.edge.reranker_loaded
+      ? `Loaded: ${s.edge.reranker_model}`
+      : "Unloaded" + (s.edge.reranker_error ? " — " + s.edge.reranker_error : "");
 
     document.getElementById("hubHfNote").textContent = s.hf_token_set ? "HF Token: configured" : "HF Token: not set (open models only)";
 
@@ -179,9 +189,27 @@ async function refreshStatus() {
   } catch (_) {}
 }
 
+function inferTargetPageFromDownload(dl) {
+  if (!dl) return "llm";
+  if (dl.kind === "llm") return "llm";
+  const lbl = (dl.label || "").toLowerCase();
+  if (lbl.includes("rerank") || lbl.includes("ms-marco")) return "reranker";
+  if (lbl.includes("ner") || lbl.includes("pii")) return "pii";
+  return "embeddings";
+}
+
+function goDownloadedTarget() {
+  if (lastDownloadedTargetPage) go(lastDownloadedTargetPage);
+}
+
 function updateDownloadUi(dl) {
   const gCard = document.getElementById("globalDlBanner");
+  const gTitle = document.getElementById("globalDlTitle");
+  const gAction = document.getElementById("globalDlAction");
   const hCard = document.getElementById("hubDlCard");
+  const hLoadBtn = document.getElementById("hubDlLoadBtn");
+  const hCancelBtn = document.getElementById("hubDlCancelBtn");
+
   if (!dl || dl.status === "idle") {
     gCard.classList.add("hidden");
     hCard.classList.add("hidden");
@@ -191,20 +219,34 @@ function updateDownloadUi(dl) {
   const mbTot = dl.total_bytes > 0 ? (" / " + (dl.total_bytes / (1024 * 1024)).toFixed(1) + " MB") : " MB";
   const txt = `[${dl.status.toUpperCase()}] ${dl.label} — file ${dl.file_index}/${dl.total_files} (${dl.current_file}) · ${mbDone}${mbTot} (${dl.percent}%)${dl.error ? " · " + dl.error : ""}`;
 
-  if (dl.active) {
+  lastDownloadedTargetPage = inferTargetPageFromDownload(dl);
+  const finishedOk = !dl.active && dl.status === "completed";
+
+  if (dl.active || finishedOk) {
     gCard.classList.remove("hidden");
-    document.getElementById("globalDlLabel").textContent = txt;
-    document.getElementById("globalDlBar").style.width = dl.percent + "%";
+    gTitle.textContent = finishedOk ? "Download Completed!" : "Active Download";
+    gTitle.style.color = finishedOk ? "var(--green)" : "var(--muted)";
+    gAction.classList.toggle("hidden", !finishedOk);
+    document.getElementById("globalDlLabel").textContent = finishedOk
+      ? `${dl.label} downloaded cleanly (${mbDone} MB). Ready to load!`
+      : txt;
+    const gBar = document.getElementById("globalDlBar");
+    gBar.style.width = dl.percent + "%";
+    gBar.style.background = "var(--green)";
   } else {
     gCard.classList.add("hidden");
   }
 
   hCard.classList.remove("hidden");
-  document.getElementById("hubDlText").textContent = txt;
+  const hTxt = document.getElementById("hubDlText");
+  hTxt.textContent = finishedOk ? `COMPLETED: ${dl.label} (${mbDone} MB) — ready in target page!` : txt;
+  hTxt.style.color = finishedOk ? "var(--green)" : (dl.status === "failed" ? "var(--red)" : "var(--muted)");
   const hBar = document.getElementById("hubDlBar");
   hBar.style.width = dl.percent + "%";
   hBar.style.background = dl.status === "failed" ? "var(--red)" : "var(--green)";
-  if (!dl.active && dl.status === "completed") {
+  hCancelBtn.classList.toggle("hidden", !dl.active);
+  hLoadBtn.classList.toggle("hidden", !finishedOk);
+  if (finishedOk) {
     refreshModels();
   }
 }
@@ -224,11 +266,13 @@ async function refreshModels() {
 
     const embSel = document.getElementById("embSelect");
     const nerSel = document.getElementById("nerSelect");
+    const rerankSel = document.getElementById("rerankSelect");
     const onnxHtml = d.onnx_models.length
       ? d.onnx_models.map(m => `<option value="${esc(m.dir_path)}">${esc(m.name)} [${m.inferred_kind}, ${(m.size_bytes / (1024 * 1024)).toFixed(1)} MB${m.has_tokenizer ? "" : ", NO TOKENIZER"}]</option>`).join("")
       : `<option value="">No ONNX folders in models/onnx/ — download from Model Hub</option>`;
     embSel.innerHTML = onnxHtml;
     nerSel.innerHTML = onnxHtml;
+    if (rerankSel) rerankSel.innerHTML = onnxHtml;
   } catch (_) {}
 }
 
@@ -427,6 +471,119 @@ async function testEmbeddings() {
   out.textContent = `Model: ${d.model} | Dim: ${v1.length} | Cosine: ${cos.toFixed(4)} | ${Math.round(performance.now() - t0)} ms`;
 }
 
+// --- Reranker, TTS & OCR ---
+
+async function loadOnnxRerank() {
+  const dir = document.getElementById("rerankSelect").value;
+  if (!dir) return;
+  const st = document.getElementById("rerankStatus");
+  st.textContent = "Loading reranker...";
+  const res = await adminFetch("/admin/onnx/reranker/load", { method: "POST", body: JSON.stringify({ dir_path: dir }) });
+  const d = await res.json();
+  st.textContent = res.ok ? d.message : (d.error?.message || "Error");
+  refreshStatus();
+}
+
+async function unloadOnnxRerank() { await adminFetch("/admin/onnx/reranker/unload", { method: "POST" }); refreshStatus(); }
+
+async function testRerank() {
+  const query = document.getElementById("rerankQuery").value.trim();
+  const docs = document.getElementById("rerankDocs").value.split("\n").map(s => s.trim()).filter(Boolean);
+  const out = document.getElementById("rerankOut");
+  const meta = document.getElementById("rerankMeta");
+  const t0 = performance.now();
+  const res = await apiFetch("/v1/rerank", { method: "POST", body: JSON.stringify({ query, documents: docs, return_documents: true }) });
+  const d = await res.json();
+  if (!res.ok) { out.textContent = "ERROR: " + (d.error?.message || res.status); return; }
+  meta.textContent = `Model: ${d.model} · ${Math.round(performance.now() - t0)} ms`;
+  out.textContent = d.results.map(r => `[#${r.index}] score=${r.relevance_score.toFixed(4)} | ${r.document?.text || ""}`).join("\n");
+}
+
+async function loadTtsVoices() {
+  try {
+    const res = await apiFetch("/v1/audio/voices");
+    const d = await res.json();
+    const sel = document.getElementById("ttsVoiceSelect");
+    const items = (d.voices || []).slice(0, 60);
+    sel.innerHTML = `<option value="">Default system locale</option>` +
+      items.map(v => `<option value="${esc(v.name)}">${esc(v.locale)} — ${esc(v.name)}${v.network_required ? " (net)" : ""}</option>`).join("");
+  } catch (_) {}
+}
+
+async function playTts() {
+  const input = document.getElementById("ttsInput").value.trim();
+  const voice = document.getElementById("ttsVoiceSelect").value || null;
+  const language = document.getElementById("ttsLang").value.trim() || "it-IT";
+  const speed = parseFloat(document.getElementById("ttsSpeed").value || "1.0");
+  const meta = document.getElementById("ttsMeta");
+  const btn = document.getElementById("ttsBtn");
+  btn.disabled = true;
+  meta.textContent = "Synthesizing...";
+  const t0 = performance.now();
+  try {
+    const res = await apiFetch("/v1/audio/speech", {
+      method: "POST",
+      body: JSON.stringify({ input, voice, language, speed, response_format: "wav" })
+    });
+    if (!res.ok) {
+      const e = await res.json().catch(() => ({}));
+      throw new Error(e.error?.message || ("HTTP " + res.status));
+    }
+    const blob = await res.blob();
+    const audio = document.getElementById("ttsAudio");
+    audio.src = URL.createObjectURL(blob);
+    audio.play().catch(() => {});
+    meta.textContent = `WAV ${(blob.size / 1024).toFixed(1)} KB · ${Math.round(performance.now() - t0)} ms`;
+  } catch (e) {
+    meta.textContent = "ERROR: " + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function testOcr() {
+  const file = document.getElementById("ocrFile").files?.[0];
+  const meta = document.getElementById("ocrMeta");
+  const out = document.getElementById("ocrOut");
+  if (!file) { meta.textContent = "Select an image first."; return; }
+  const btn = document.getElementById("ocrBtn");
+  btn.disabled = true;
+  meta.textContent = "Recognizing...";
+  try {
+    const buf = await file.arrayBuffer();
+    const res = await apiFetch("/v1/ocr", {
+      method: "POST",
+      headers: { "Content-Type": file.type || "image/png" },
+      body: buf
+    });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error?.message || ("HTTP " + res.status));
+    meta.textContent = `${d.width}x${d.height} · ${d.blocks.length} blocks · ${d.elapsed_ms} ms`;
+    out.value = d.text || "(no text detected)";
+  } catch (e) {
+    meta.textContent = "ERROR: " + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function loadCrashLog() {
+  try {
+    const res = await adminFetch("/admin/crash-log");
+    const d = await res.json();
+    const meta = document.getElementById("crashLogMeta");
+    const out = document.getElementById("crashLogOut");
+    if (d.exists && d.content) {
+      meta.textContent = "Last crash report found (" + new Date(d.modified_ms).toLocaleString() + ")";
+      out.textContent = d.content;
+      out.classList.remove("hidden");
+    } else {
+      meta.textContent = "No crash_log.txt recorded on device (clean state).";
+      out.classList.add("hidden");
+    }
+  } catch (_) {}
+}
+
 // --- Model Hub ---
 
 async function loadCatalog() {
@@ -441,6 +598,7 @@ function filterHub(f) {
   hubFilter = f;
   document.getElementById("hubAll").classList.toggle("active", f === "all");
   document.getElementById("hubEmb").classList.toggle("active", f === "embedding");
+  document.getElementById("hubRerank").classList.toggle("active", f === "reranker");
   document.getElementById("hubNer").classList.toggle("active", f === "ner");
   document.getElementById("hubLlm").classList.toggle("active", f === "llm");
   renderHub();
@@ -579,6 +737,15 @@ function updateApiSnippets() {
   -d '{"text":"Mario Rossi CF RSSMRA85M01H501Z email mario@test.it"}'`;
   document.getElementById("embCurl").textContent =
 `# OpenAI format\ncurl -s ${base}/v1/embeddings -H "Content-Type: application/json" \\\n  -d '{"input":["testo uno","testo due"]}'\n\n# Ollama format\ncurl -s ${base}/api/embed -H "Content-Type: application/json" \\\n  -d '{"model":"onnx","input":["testo uno"]}'`;
+  const rk = document.getElementById("rerankCurl");
+  if (rk) rk.textContent =
+`curl -s ${base}/v1/rerank -H "Content-Type: application/json" \\\n  -d '{"query":"scadenza F24","documents":["Il gatto dorme","Pagamento F24 in banca"],"top_n":2}'`;
+  const tc = document.getElementById("ttsCurl");
+  if (tc) tc.textContent =
+`curl -s ${base}/v1/audio/speech -H "Content-Type: application/json" \\\n  -d '{"input":"Ciao dal telefono Android","language":"it-IT","speed":1.0}' --output speech.wav`;
+  const oc = document.getElementById("ocrCurl");
+  if (oc) oc.textContent =
+`curl -s ${base}/v1/ocr -H "Content-Type: image/png" --data-binary @documento.png`;
 }
 
 function esc(s) {

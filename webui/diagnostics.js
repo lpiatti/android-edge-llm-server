@@ -1,6 +1,7 @@
 // M1 Prefill Benchmark and M4 Tool Calling 4/4 Self-Test for Edge LLM Server Web UI
 
 const BENCH_RESULTS = [];
+let activeToolAbort = null;
 
 function syntheticText(targetTokens) {
   const unit = "The quick brown fox jumps over the lazy dog in Piacenza edge server benchmark test. ";
@@ -8,7 +9,22 @@ function syntheticText(targetTokens) {
   return unit.repeat(repeats);
 }
 
-async function runChatOnce({ messages, tools = null, stream = true, maxTokens = 48 }) {
+async function fetchWithTimeout(url, opts = {}, timeoutMs = 60000, controller = null) {
+  const ctrl = controller || new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error(`Client timeout after ${Math.round(timeoutMs / 1000)}s`)), timeoutMs);
+  try {
+    return await apiFetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
+  } catch (e) {
+    if (e.name === "AbortError") {
+      throw new Error(typeof ctrl.signal.reason === "string" ? ctrl.signal.reason : (ctrl.signal.reason?.message || "Aborted / Timed out"));
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runChatOnce({ messages, tools = null, stream = true, maxTokens = 48, timeoutMs = 60000, controller = null }) {
   const t0 = performance.now();
   let ttft = null;
   let text = "";
@@ -19,7 +35,7 @@ async function runChatOnce({ messages, tools = null, stream = true, maxTokens = 
   if (tools) body.tools = tools;
   if (stream) body.stream_options = { include_usage: true };
 
-  const res = await apiFetch("/v1/chat/completions", { method: "POST", body: JSON.stringify(body) });
+  const res = await fetchWithTimeout("/v1/chat/completions", { method: "POST", body: JSON.stringify(body) }, timeoutMs, controller);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.error?.message || ("HTTP " + res.status));
@@ -105,7 +121,7 @@ async function runBenchmark() {
     for (const s of steps) {
       st.textContent = "Running " + s.label + "...";
       try {
-        const r = await runChatOnce({ messages: s.messages, stream: true, maxTokens: 24 });
+        const r = await runChatOnce({ messages: s.messages, stream: true, maxTokens: 24, timeoutMs: 90000 });
         const comp = r.usage?.completion_tokens || 1;
         const decodeSec = Math.max(0.01, (r.totalMs - r.ttftMs) / 1000);
         const tps = comp > 1 ? ((comp - 1) / decodeSec).toFixed(1) : (comp / decodeSec).toFixed(1);
@@ -136,94 +152,119 @@ function copyBenchmarkMd() {
   document.getElementById("benchStatus").textContent = "Markdown copied.";
 }
 
+function abortToolTest() {
+  if (activeToolAbort) {
+    activeToolAbort.abort("Stopped by user");
+  }
+}
+
 async function runToolSelfTest() {
   const btn = document.getElementById("toolTestBtn");
+  const abortBtn = document.getElementById("toolAbortBtn");
   const out = document.getElementById("toolTestOut");
   const sum = document.getElementById("toolTestSummary");
   btn.disabled = true;
-  out.textContent = "Running 4 tool-calling tests...";
-  sum.textContent = "";
+  abortBtn.classList.remove("hidden");
+  out.textContent = "Starting 4 tool-calling tests...";
+  sum.textContent = "Running...";
+  sum.style.color = "var(--amber)";
 
   const oaiTool = [{
     type: "function",
     function: {
       name: "get_device_time",
       description: "Returns the current device time as HH:MM.",
-      parameters: { type: "object", properties: {}, required: [] }
+      parameters: {
+        type: "object",
+        properties: {
+          format: { type: "string", description: "Time format, e.g. 24h" }
+        }
+      }
     }
   }];
   const report = [];
   let passed = 0;
 
   async function check(name, fn) {
+    out.textContent = [...report, `[RUN ] ${name} ...`].join("\n");
+    const ctrl = new AbortController();
+    activeToolAbort = ctrl;
+    const t0 = performance.now();
     try {
-      const detail = await fn();
+      const detail = await fn(ctrl);
+      const ms = Math.round(performance.now() - t0);
       passed++;
-      report.push("[PASS] " + name + " -> " + detail);
+      report.push(`[PASS] ${name} (${ms} ms) -> ${detail}`);
     } catch (e) {
-      report.push("[FAIL] " + name + " -> " + e.message);
+      const ms = Math.round(performance.now() - t0);
+      report.push(`[FAIL] ${name} (${ms} ms) -> ${e.message}`);
     }
+    out.textContent = report.join("\n");
   }
 
-  await check("1. OpenAI non-stream tool round-trip", async () => {
-    const r1 = await runChatOnce({
-      messages: [{ role: "user", content: "What time is it? Call get_device_time." }],
-      tools: oaiTool, stream: false, maxTokens: 96
+  try {
+    await check("1. OpenAI non-stream tool round-trip", async (ctrl) => {
+      const r1 = await runChatOnce({
+        messages: [{ role: "user", content: "What time is it? Call get_device_time." }],
+        tools: oaiTool, stream: false, maxTokens: 96, timeoutMs: 60000, controller: ctrl
+      });
+      if (!r1.toolCalls.length) throw new Error("No tool_calls returned");
+      const call = r1.toolCalls[0];
+      const r2 = await runChatOnce({
+        messages: [
+          { role: "user", content: "What time is it? Call get_device_time." },
+          { role: "assistant", content: null, tool_calls: [call] },
+          { role: "tool", tool_call_id: call.id, content: '{"time":"09:30"}' }
+        ],
+        tools: oaiTool, stream: false, maxTokens: 64, timeoutMs: 60000, controller: ctrl
+      });
+      return "call=" + call.function.name + ", final=" + r2.text.slice(0, 60);
     });
-    if (!r1.toolCalls.length) throw new Error("No tool_calls returned");
-    const call = r1.toolCalls[0];
-    const r2 = await runChatOnce({
-      messages: [
-        { role: "user", content: "What time is it? Call get_device_time." },
-        { role: "assistant", content: null, tool_calls: [call] },
-        { role: "tool", tool_call_id: call.id, content: '{"time":"09:30"}' }
-      ],
-      tools: oaiTool, stream: false, maxTokens: 64
-    });
-    return "call=" + call.function.name + ", final=" + r2.text.slice(0, 60);
-  });
 
-  await check("2. OpenAI streaming tool call", async () => {
-    const r1 = await runChatOnce({
-      messages: [{ role: "user", content: "Use get_device_time to check the time." }],
-      tools: oaiTool, stream: true, maxTokens: 96
+    await check("2. OpenAI streaming tool call", async (ctrl) => {
+      const r1 = await runChatOnce({
+        messages: [{ role: "user", content: "Use get_device_time to check the time." }],
+        tools: oaiTool, stream: true, maxTokens: 96, timeoutMs: 60000, controller: ctrl
+      });
+      if (!r1.toolCalls.length) throw new Error("No streamed tool_calls");
+      return "call=" + r1.toolCalls[0].function.name;
     });
-    if (!r1.toolCalls.length) throw new Error("No streamed tool_calls");
-    return "call=" + r1.toolCalls[0].function.name;
-  });
 
-  await check("3. Ollama /api/chat non-stream tool", async () => {
-    const res = await apiFetch("/api/chat", {
-      method: "POST",
-      body: JSON.stringify({
-        model: "active", stream: false, tools: oaiTool,
-        messages: [{ role: "user", content: "Check the time with get_device_time." }]
-      })
+    await check("3. Ollama /api/chat non-stream tool", async (ctrl) => {
+      const res = await fetchWithTimeout("/api/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          model: "active", stream: false, tools: oaiTool,
+          messages: [{ role: "user", content: "Check the time with get_device_time." }]
+        })
+      }, 60000, ctrl);
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || ("HTTP " + res.status));
+      const tc = d.message?.tool_calls || [];
+      if (!tc.length) throw new Error("No Ollama tool_calls");
+      return "call=" + tc[0].function.name;
     });
-    const d = await res.json();
-    if (!res.ok) throw new Error(d.error || ("HTTP " + res.status));
-    const tc = d.message?.tool_calls || [];
-    if (!tc.length) throw new Error("No Ollama tool_calls");
-    return "call=" + tc[0].function.name;
-  });
 
-  await check("4. Ollama /api/chat NDJSON stream tool", async () => {
-    const res = await apiFetch("/api/chat", {
-      method: "POST",
-      body: JSON.stringify({
-        model: "active", stream: true, tools: oaiTool,
-        messages: [{ role: "user", content: "Check the time using get_device_time." }]
-      })
+    await check("4. Ollama /api/chat NDJSON stream tool", async (ctrl) => {
+      const res = await fetchWithTimeout("/api/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          model: "active", stream: true, tools: oaiTool,
+          messages: [{ role: "user", content: "Check the time using get_device_time." }]
+        })
+      }, 60000, ctrl);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const txt = await res.text();
+      const calls = txt.trim().split("\n").map(l => JSON.parse(l)).flatMap(o => o.message?.tool_calls || []);
+      if (!calls.length) throw new Error("No NDJSON tool_calls");
+      return "call=" + calls[0].function.name;
     });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const txt = await res.text();
-    const calls = txt.trim().split("\n").map(l => JSON.parse(l)).flatMap(o => o.message?.tool_calls || []);
-    if (!calls.length) throw new Error("No NDJSON tool_calls");
-    return "call=" + calls[0].function.name;
-  });
 
-  sum.textContent = passed + "/4 PASSED";
-  sum.style.color = passed === 4 ? "var(--green)" : "var(--amber)";
-  out.textContent = report.join("\n");
-  btn.disabled = false;
+    sum.textContent = passed + "/4 PASSED";
+    sum.style.color = passed === 4 ? "var(--green)" : "var(--amber)";
+  } finally {
+    activeToolAbort = null;
+    btn.disabled = false;
+    abortBtn.classList.add("hidden");
+  }
 }

@@ -51,4 +51,41 @@ class WordPieceTokenizerTest {
         assertArrayEquals(longArrayOf(0L, 4L, 5L, 2L), out.inputIds)
         assertEquals(4, out.attentionMask.size)
     }
+
+    @Test
+    fun tokenizePairHandlesBertAndPreservesQuery() {
+        val vocab = listOf("[PAD]", "[UNK]", "[CLS]", "[SEP]", "q1", "q2", "d1", "d2", "d3", "d4")
+        val tok = WordPieceTokenizer.fromVocabLines(vocab, doLowerCaseOverride = true)
+
+        val out = tok.tokenizePair(query = "q1 q2", document = "d1 d2 d3 d4", maxLength = 7)
+        // budget = 7 - 3 = 4; queryLimit = min(2, 4/2)=2; docLimit = min(4, 2)=2
+        // Expected: [CLS]=2, q1=4, q2=5, [SEP]=3, d1=6, d2=7, [SEP]=3
+        assertArrayEquals(longArrayOf(2L, 4L, 5L, 3L, 6L, 7L, 3L), out.inputIds)
+        assertArrayEquals(longArrayOf(0L, 0L, 0L, 0L, 1L, 1L, 1L), out.tokenTypeIds)
+        assertEquals(7, out.attentionMask.size)
+    }
+
+    @Test
+    fun tokenizePairHandlesRobertaSentencePieceStyle() {
+        val json = """
+        {
+          "normalizer": {"type": "Lowercase"},
+          "model": {
+            "vocab": {
+              "<s>": 0,
+              "<pad>": 1,
+              "</s>": 2,
+              "<unk>": 3,
+              "\u2581q": 4,
+              "\u2581d": 5
+            }
+          }
+        }
+        """.trimIndent()
+        val tok = WordPieceTokenizer.fromTokenizerJson(json)
+        val out = tok.tokenizePair(query = "q", document = "d", maxLength = 8)
+        // Expected: <s>=0, _q=4, </s>=2, </s>=2, _d=5, </s>=2
+        assertArrayEquals(longArrayOf(0L, 4L, 2L, 2L, 5L, 2L), out.inputIds)
+        assertArrayEquals(longArrayOf(0L, 0L, 0L, 0L, 0L, 0L), out.tokenTypeIds)
+    }
 }

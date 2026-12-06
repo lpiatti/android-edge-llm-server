@@ -568,6 +568,9 @@ object ModelManager {
 
     private fun inferOnnxKind(dirName: String, onnxName: String, configFile: File): String {
         val lower = "$dirName $onnxName".lowercase()
+        if (lower.contains("rerank") || lower.contains("ms-marco") || lower.contains("cross-encoder")) {
+            return "reranker"
+        }
         if (lower.contains("ner") || lower.contains("pii") || lower.contains("gliner") || lower.contains("token")) {
             return "ner"
         }
@@ -579,6 +582,9 @@ object ModelManager {
         if (configFile.exists()) {
             try {
                 val text = configFile.readText()
+                if (text.contains("SequenceClassification", ignoreCase = true)) {
+                    return "reranker"
+                }
                 if (text.contains("TokenClassification", ignoreCase = true) || text.contains("\"B-PER\"", ignoreCase = true)) {
                     return "ner"
                 }

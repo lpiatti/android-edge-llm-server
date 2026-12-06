@@ -112,7 +112,9 @@ Fatto in PR #9: `[ BENCHMARK ]` e `[ TOOL CALL ]` nel tab TEST, preset `S1 RECAL
 `S2 QUEUE` → `QUEUE`; selettore `CTX` (dimensione contesto) nel tab ENGINE; API key nel tab
 DAEMON; TTFT e token in cache nella telemetria.
 
-## Fuori roadmap / Giro 2 (vedi backlog)
+## Fuori roadmap / Verso v1.0.0 (vedi backlog)
 
-- **Giro 1 completato in PR #10 (v2.2.0):** APK slim `arm64-v8a`, bootstrap Web UI minimo + `webui.zip` disaccoppiato multi-pagina (`webui-latest` protetto su `main`), Model Hub fidato, Ollama `/api/embed(dings)`, Diagnostica M1+M4 nella Web UI, profilo Galaxy S20 FE.
-- **Giro 2 (prossima iterazione dopo collaudo v2.2.0):** nuovi Edge Helpers modulari per pagina e API (Voice TTS Android / OCR parser / Reranker), altri motori (GGUF), federazione multi-telefono, tool eseguiti sul telefono.
+- **Giro 1 (v2.2.0):** APK slim `arm64-v8a`, bootstrap Web UI minimo + `webui.zip` disaccoppiato multi-pagina (`webui-latest` protetto su `main`), Model Hub fidato, Ollama `/api/embed(dings)`, Diagnostica M1+M4 nella Web UI, profilo Galaxy S20 FE.
+- **RUN 1 — Feature Freeze (v2.3.0 in PR #10):** fix timeout/deadlock Tool Calling (90s + abort nativo), ONNX Reranker (`/v1/rerank`), Voice TTS Android (`/v1/audio/speech`), ML Kit OCR (`/v1/ocr`), banner completamento download e `scripts/test_api_suite.py`.
+- **RUN 2 — UI Design & Release `v1.0.0` (prossimo turno):** redesign leggibilità/UI Web UI, default Web UI su `webui-latest` protetto, pulizia docs/README e pubblicazione Release `v1.0.0` su GitHub dopo merge di PR #10.
+- **Post-v1.0 backlog:** altri motori (GGUF), federazione multi-telefono, tool eseguiti sul telefono.

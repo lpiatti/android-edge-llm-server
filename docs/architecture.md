@@ -67,12 +67,15 @@ Stability rules: [daemon-stability-guidelines.md](daemon-stability-guidelines.md
 Programmatic Kotlin, no XML, no Compose, minimal appliance TUI style on device:
 - Flow: crash report (`crash_log.txt`, if any) → permission onboarding → 2 tabs (`CONTROL` | `LOGS`), model picker, `CPU/GPU/NPU`, `CTX`, RAM/Hardware profile (`HardwareProfile`, including 6 GB Galaxy S20 FE hints), GPU cache clear.
 - Embedded `assets/webui/index.html` (~4 KB) acts solely as a PIN-protected bootstrap to download/upload and atomically install `webui.zip` into `filesDir/webui/` via `WebUiManager` (`ZipInstaller`, Zip Slip + SHA-256 verification).
-- Multi-page decoupled Web UI (`webui/`) provides Dashboard, LLM Engine, Chat, PII Anonymizer, Embeddings, Model Hub (`EdgeDownloader` + `catalog.json`), Diagnostics (M1 Prefill Benchmark + M4 4/4 Tool Calling Self-Test), Logs, and Settings & Guides.
+- Multi-page decoupled Web UI (`webui/`) provides Dashboard, LLM Engine, Chat, PII Anonymizer, Embeddings, Reranker, Voice TTS, OCR, Model Hub (`EdgeDownloader` + `catalog.json`), Diagnostics (M1 Prefill Benchmark + live M4 Tool Calling Self-Test + Crash Log viewer), Logs, and Settings & Guides.
 
 ### Edge Helpers & Downloads (`edge/`)
 
 - `OnnxEmbeddingEngine` + `WordPieceTokenizer`: CPU ONNX Runtime (`1.32.0`) serving `/v1/embeddings` and Ollama `/api/embed` + `/api/embeddings`.
+- `OnnxRerankerEngine` + `WordPieceTokenizer.tokenizePair`: Cross-Encoder ONNX reranker serving `POST /v1/rerank`.
 - `PiiAnonymizerEngine` + `OnnxNerEngine`: deterministic Italian PII rules + optional ONNX NER serving `/v1/anonymize` and `/v1/deanonymize`.
+- `AndroidTtsEngine`: offline native `TextToSpeech` WAV synthesis serving `GET /v1/audio/voices` and `POST /v1/audio/speech`.
+- `OcrEngine`: on-device bundled ML Kit Latin OCR (`com.google.mlkit:text-recognition:16.0.1`) serving `POST /v1/ocr`.
 - `EdgeDownloader`: HTTPS-only downloader restricted to trusted hosts (`DownloadSecurity`) with optional `hf_token` sent exclusively to Hugging Face hosts.
 
 ## Module boundaries

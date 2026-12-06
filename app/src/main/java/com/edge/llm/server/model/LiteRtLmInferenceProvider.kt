@@ -21,11 +21,37 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Normalizes tool OpenAPI definitions for LiteRT-LM (JVM-testable).
+ * Omits empty `"required": []` arrays that can confuse some on-device tool templates.
+ */
+internal object ToolSchemaFormatter {
+    fun formatToolDescriptionJson(def: ToolDefinition): String {
+        val fields = linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
+            "name" to JsonPrimitive(def.name),
+            "description" to JsonPrimitive(def.description)
+        )
+        val parsed = def.parametersJson?.let { JsonValues.parseOrNull(it) }
+        if (parsed is JsonObject) {
+            val cleaned = if ((parsed["required"] as? JsonArray)?.isEmpty() == true) {
+                JsonObject(parsed.filterKeys { it != "required" })
+            } else {
+                parsed
+            }
+            fields["parameters"] = cleaned
+        } else if (parsed != null) {
+            fields["parameters"] = parsed
+        }
+        return JsonObject(fields).toString()
+    }
+}
 
 /**
  * LiteRtLmInferenceProvider: wraps the LiteRT-LM Kotlin SDK.
@@ -115,7 +141,7 @@ class LiteRtLmInferenceProvider(
         val conversation: Conversation
         val cachedTokens: Int
         if (reuse) {
-            conversation = previous!!.conversation
+            conversation = previous.conversation
             cachedTokens = tokenCount(conversation)
             ServerConsole.log(LogCategory.ENGINE, "LiteRT-LM: Reusing conversation KV cache ($cachedTokens tokens, ${plan.history.size} turns).")
         } else {
@@ -142,6 +168,10 @@ class LiteRtLmInferenceProvider(
         val callback = object : MessageCallback {
             override fun onMessage(message: Message) {
                 if (message.toolCalls.isNotEmpty()) {
+                    ServerConsole.log(
+                        LogCategory.ENGINE,
+                        "LiteRT-LM: Received ${message.toolCalls.size} native tool call(s): ${message.toolCalls.joinToString { it.name }}."
+                    )
                     val mapped = message.toolCalls.map {
                         ToolCallData(newCallId(), it.name, JsonValues.mapToJsonString(it.arguments))
                     }
@@ -161,6 +191,12 @@ class LiteRtLmInferenceProvider(
                     closeQuietly(conversation)
                     return
                 }
+                if (request.tools.isNotEmpty()) {
+                    ServerConsole.log(
+                        LogCategory.ENGINE,
+                        "LiteRT-LM: Tool-enabled turn finished (pieces=$pieces, toolCalls=${calls.size})."
+                    )
+                }
                 val total = tokenCount(conversation)
                 val prompt = if (total > pieces) total - pieces else estimateTokens(request.messages.joinToString("\n") { it.text })
                 val finish = when {
@@ -175,6 +211,7 @@ class LiteRtLmInferenceProvider(
 
             override fun onError(throwable: Throwable) {
                 val wasActive = finished.compareAndSet(false, true)
+                ServerConsole.log(LogCategory.ENGINE, "LiteRT-LM: Generation onError: ${throwable.message ?: throwable.javaClass.simpleName}")
                 closeQuietly(conversation)
                 if (wasActive) {
                     if (useJson && pieces == 0) {
@@ -187,6 +224,12 @@ class LiteRtLmInferenceProvider(
         }
 
         try {
+            if (request.tools.isNotEmpty()) {
+                ServerConsole.log(
+                    LogCategory.ENGINE,
+                    "LiteRT-LM: Sending prompt with ${request.tools.size} tool(s): ${request.tools.joinToString { it.name }}."
+                )
+            }
             conversation.sendMessageAsync(
                 toSdkInput(plan.input),
                 callback,
@@ -274,14 +317,8 @@ class LiteRtLmInferenceProvider(
             "{\"error\":\"Tools are executed by the client, not by the server.\"}"
     })
 
-    private fun toolDescriptionJson(def: ToolDefinition): String {
-        val fields = linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
-            "name" to JsonPrimitive(def.name),
-            "description" to JsonPrimitive(def.description)
-        )
-        def.parametersJson?.let { JsonValues.parseOrNull(it) }?.let { fields["parameters"] = it }
-        return JsonObject(fields).toString()
-    }
+    private fun toolDescriptionJson(def: ToolDefinition): String =
+        ToolSchemaFormatter.formatToolDescriptionJson(def)
 
     private fun toolsKey(tools: List<ToolDefinition>): String = tools.joinToString("|") { toolDescriptionJson(it) }
 

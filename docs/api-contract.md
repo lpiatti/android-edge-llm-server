@@ -33,6 +33,9 @@ Legend: ✅ verified on device · 🔬 implemented + JVM-tested, device check pe
 | Error format (§7) | 🔬 | |
 | Auth (§5) | 🔬 | |
 | `/v1/embeddings` | 🔬 | OpenAI-compatible embeddings backed by selectable CPU ONNX models (`models/onnx/`). |
+| `/v1/rerank` | 🔬 | Cross-Encoder ONNX document reranking (`OnnxRerankerEngine`) independent from LLM queue. |
+| `/v1/audio/voices`, `/v1/audio/speech` | 🔬 | Android native offline `TextToSpeech` WAV synthesis (OpenAI speech payload). |
+| `/v1/ocr` | 🔬 | On-device ML Kit bundled Latin OCR (`image/*` raw binary or JSON `image_base64`). |
 | `/v1/anonymize`, `/v1/deanonymize` | 🔬 | Hybrid Italian PII rules (CF, P.IVA, IBAN, Email, Phone, Card, IP) + optional ONNX NER. |
 | `/v1/completions` | ⛔ | 501 (legacy completions unsupported). |
 
@@ -56,7 +59,7 @@ Legend: ✅ verified on device · 🔬 implemented + JVM-tested, device check pe
 |---|---|---|
 | `GET /health` | 🔬 | Always unauthenticated; reports model, hardware profile, active Web UI version, and `auth_required`. |
 | `GET /ui` (and `/ui/*`) | 🔬 | Multi-page decoupled Web UI served from `filesDir/webui/` (`webui.zip`) or minimal embedded bootstrap `assets/webui/index.html`. |
-| `/admin/*` | 🔬 | Remote control (`/admin/status`, `/admin/models`, `/admin/model/load`, `/admin/onnx/*`, `/admin/logs`, `/admin/cache/clear`, `/admin/ui/*`, `/admin/downloads/*`, `/admin/settings/hf-token`). Protected by LAN PIN (`X-Admin-Pin`, default `1357`). |
+| `/admin/*` | 🔬 | Remote control (`/admin/status`, `/admin/models`, `/admin/model/load`, `/admin/onnx/*`, `/admin/logs`, `/admin/crash-log`, `/admin/cache/clear`, `/admin/ui/*`, `/admin/downloads/*`, `/admin/settings/hf-token`). Protected by LAN PIN (`X-Admin-Pin`, default `1357`). |
 
 ## 1. Statelessness (fundamental)
 

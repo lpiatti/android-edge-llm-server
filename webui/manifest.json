@@ -1,6 +1,6 @@
 {
-  "version": "2.2.0",
-  "min_app_version": "2.2.0",
+  "version": "2.3.0",
+  "min_app_version": "2.3.0",
   "sha256": "",
-  "notes": "Multi-page Dashboard, Model Hub, Diagnostics (M1 Benchmark + M4 Tool Test), Galaxy S20 FE tips, Ollama /api/embed"
+  "notes": "Tool-calling timeout fix, ONNX Reranker (/v1/rerank), Voice TTS (/v1/audio/speech), ML Kit OCR (/v1/ocr), clear download completion"
 }

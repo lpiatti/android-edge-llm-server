@@ -92,6 +92,52 @@
           "filename": "config.json"
         }
       ]
+    },
+    {
+      "id": "ms-marco-MiniLM-L-6-v2",
+      "kind": "reranker",
+      "name": "ms-marco-MiniLM-L-6-v2 Reranker (INT8)",
+      "ram_class": "6GB OK (~23 MB)",
+      "dim": 0,
+      "gated": false,
+      "description": "Fast lightweight Cross-Encoder reranker for /v1/rerank RAG precision boost.",
+      "files": [
+        {
+          "url": "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/main/onnx/model_quantized.onnx",
+          "filename": "model_quantized.onnx"
+        },
+        {
+          "url": "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/main/tokenizer.json",
+          "filename": "tokenizer.json"
+        },
+        {
+          "url": "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/main/config.json",
+          "filename": "config.json"
+        }
+      ]
+    },
+    {
+      "id": "bge-reranker-base",
+      "kind": "reranker",
+      "name": "BAAI/bge-reranker-base (INT8)",
+      "ram_class": "6GB OK (~278 MB)",
+      "dim": 0,
+      "gated": false,
+      "description": "Multilingual / Italian Cross-Encoder reranker (XLM-RoBERTa SentencePiece) for /v1/rerank.",
+      "files": [
+        {
+          "url": "https://huggingface.co/Xenova/bge-reranker-base/resolve/main/onnx/model_quantized.onnx",
+          "filename": "model_quantized.onnx"
+        },
+        {
+          "url": "https://huggingface.co/Xenova/bge-reranker-base/resolve/main/tokenizer.json",
+          "filename": "tokenizer.json"
+        },
+        {
+          "url": "https://huggingface.co/Xenova/bge-reranker-base/resolve/main/config.json",
+          "filename": "config.json"
+        }
+      ]
     }
   ],
   "llm_models": [

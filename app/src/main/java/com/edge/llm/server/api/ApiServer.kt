@@ -38,6 +38,8 @@ import io.ktor.server.routing.routing
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.writeStringUtf8
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.security.MessageDigest
@@ -46,6 +48,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+
+private const val GENERATION_TIMEOUT_MS = 90_000L
 
 /** Optional API key (M6). Null or blank = open access (home LAN profile). */
 object ApiKeyStore {
@@ -140,6 +144,7 @@ fun Application.edgeApiModule(context: Context, appVersion: String, startTimeMs:
         // ---------------- Edge Helper Services & Web UI / Admin ----------------
 
         installEdgeServiceRoutes(
+            context = context,
             openAiAuthorized = { authorized(it, ErrorStyle.OPENAI) },
             ollamaAuthorized = { authorized(it, ErrorStyle.OLLAMA) }
         )
@@ -283,6 +288,10 @@ private suspend fun streamOpenAi(call: ApplicationCall, gen: GenerationRequest, 
             send(listOf(OaiChunkChoice(delta = OaiDelta(), finish_reason = finish)))
             if (includeUsage) send(emptyList(), usageOf(m, gen))
             ServerConsole.log(LogCategory.SERVER, "<-- 200 SSE done ($finish, ${m.done?.completionTokens ?: 0} tok, TTFT ${m.ttftMs} ms)")
+        } catch (e: TimeoutCancellationException) {
+            val msg = "Generation timed out after ${GENERATION_TIMEOUT_MS / 1000}s; native inference aborted and queue released."
+            ServerConsole.log(LogCategory.SERVER, "TIMEOUT mid-stream: $msg")
+            writeSse(ApiJson.encodeToString(OaiErrorBody.serializer(), OaiErrorBody(OaiError(msg, "timeout_error"))))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -327,6 +336,10 @@ private suspend fun ollamaChat(call: ApplicationCall, gen: GenerationRequest, st
             }
             writeLine(ApiJson.encodeToString(OllamaChatResponse.serializer(), ollamaChatFinal(model, m, gen, "", emptyList())))
             ServerConsole.log(LogCategory.SERVER, "<-- 200 /api/chat NDJSON done (${finishReason(m)}, TTFT ${m.ttftMs} ms)")
+        } catch (e: TimeoutCancellationException) {
+            val msg = "Generation timed out after ${GENERATION_TIMEOUT_MS / 1000}s; native inference aborted and queue released."
+            ServerConsole.log(LogCategory.SERVER, "TIMEOUT /api/chat stream: $msg")
+            writeLine(ApiJson.encodeToString(OllamaError.serializer(), OllamaError(msg)))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -385,6 +398,10 @@ private suspend fun ollamaGenerate(call: ApplicationCall, gen: GenerationRequest
                 }
             }
             writeLine(ApiJson.encodeToString(OllamaGenerateResponse.serializer(), finalResponse(m, "")))
+        } catch (e: TimeoutCancellationException) {
+            val msg = "Generation timed out after ${GENERATION_TIMEOUT_MS / 1000}s; native inference aborted and queue released."
+            ServerConsole.log(LogCategory.SERVER, "TIMEOUT /api/generate stream: $msg")
+            writeLine(ApiJson.encodeToString(OllamaError.serializer(), OllamaError(msg)))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -406,11 +423,13 @@ private suspend fun runGeneration(gen: GenerationRequest, onEvent: suspend (Gene
     val m = RunMetrics()
     ServerStats.activeConnections++
     try {
-        ModelManager.activeProvider.generate(gen).applyStops(gen.stop).collect { ev ->
-            if (m.firstTokenMs < 0 && ev !is GenerationEvent.Done) m.firstTokenMs = System.currentTimeMillis()
-            if (ev is GenerationEvent.ToolCalls) m.sawToolCalls = true
-            if (ev is GenerationEvent.Done) m.done = ev
-            onEvent(ev)
+        withTimeout(GENERATION_TIMEOUT_MS) {
+            ModelManager.activeProvider.generate(gen).applyStops(gen.stop).collect { ev ->
+                if (m.firstTokenMs < 0 && ev !is GenerationEvent.Done) m.firstTokenMs = System.currentTimeMillis()
+                if (ev is GenerationEvent.ToolCalls) m.sawToolCalls = true
+                if (ev is GenerationEvent.Done) m.done = ev
+                onEvent(ev)
+            }
         }
     } finally {
         m.endMs = System.currentTimeMillis()
@@ -457,6 +476,9 @@ private suspend fun handle(call: ApplicationCall, style: ErrorStyle, block: susp
     ServerStats.totalRequests++
     try {
         block()
+    } catch (e: TimeoutCancellationException) {
+        val msg = "Generation timed out after ${GENERATION_TIMEOUT_MS / 1000}s; native inference aborted and queue released."
+        respondError(call, style, HttpStatusCode.GatewayTimeout, msg, "timeout_error")
     } catch (e: CancellationException) {
         throw e
     } catch (e: QueueFullException) {

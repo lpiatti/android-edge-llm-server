@@ -28,8 +28,8 @@ android {
         targetSdk = 34
         
         // Version codes for app updates
-        versionCode = 4
-        versionName = "2.2.0"
+        versionCode = 5
+        versionName = "2.3.0"
 
         // Package only 64-bit ARM native libs (shrinks APK from ~210 MB to ~55 MB)
         ndk {
@@ -93,8 +93,11 @@ dependencies {
     // Official LiteRT-LM Android SDK for on-device inference (0.18.1 aligned with Google AI Edge Gallery & AGP 8.2 D8)
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.1")
 
-    // ONNX Runtime Mobile for selectable CPU embeddings and NER/PII models
+    // ONNX Runtime Mobile for selectable CPU embeddings, reranker and NER/PII models
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+
+    // Google ML Kit on-device bundled Latin OCR
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     // Basic Testing Frameworks (needed for standard template structure)
     testImplementation("junit:junit:4.13.2")

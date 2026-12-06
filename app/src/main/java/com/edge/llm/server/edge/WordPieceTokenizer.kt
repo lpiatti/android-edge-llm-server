@@ -223,6 +223,78 @@ class WordPieceTokenizer private constructor(
         )
     }
 
+    /**
+     * Tokenizes a (query, document) text pair for Cross-Encoder ONNX rerankers.
+     * - BERT/WordPiece: `[CLS] query [SEP] doc [SEP]` with `tokenTypeIds` = `0` for query and `1` for doc.
+     * - SentencePiece/RoBERTa (`<s>` / `</s>`): `<s> query </s> </s> doc </s>` with `tokenTypeIds` all `0`.
+     */
+    fun tokenizePair(query: String, document: String, maxLength: Int = 512): TokenizedInput {
+        val queryTokens = encodeSegmentIds(query)
+        val docTokens = encodeSegmentIds(document)
+
+        val robertaStyle = (clsToken == "<s>" && sepToken == "</s>")
+        val overhead = if (robertaStyle) 4 else 3
+        val budget = (maxLength - overhead).coerceAtLeast(2)
+        val queryLimit = minOf(queryTokens.size, budget / 2)
+        val docLimit = minOf(docTokens.size, (budget - queryLimit).coerceAtLeast(0))
+
+        val totalLen = overhead + queryLimit + docLimit
+        val ids = LongArray(totalLen)
+        val mask = LongArray(totalLen) { 1L }
+        val types = LongArray(totalLen)
+        val spans = MutableList<TextSpan?>(totalLen) { null }
+
+        var idx = 0
+        ids[idx] = clsId.toLong()
+        types[idx++] = 0L
+
+        for (i in 0 until queryLimit) {
+            ids[idx] = queryTokens[i]
+            types[idx++] = 0L
+        }
+
+        ids[idx] = sepId.toLong()
+        types[idx++] = 0L
+
+        if (robertaStyle) {
+            ids[idx] = sepId.toLong()
+            types[idx++] = 0L
+        }
+
+        val docType = if (robertaStyle) 0L else 1L
+        for (i in 0 until docLimit) {
+            ids[idx] = docTokens[i]
+            types[idx++] = docType
+        }
+
+        ids[idx] = sepId.toLong()
+        types[idx] = docType
+
+        return TokenizedInput(
+            inputIds = ids,
+            attentionMask = mask,
+            tokenTypeIds = types,
+            tokenSpans = spans
+        )
+    }
+
+    private fun encodeSegmentIds(text: String): List<Long> {
+        val out = mutableListOf<Long>()
+        for (pt in preTokenize(text)) {
+            val normalized = normalizeWord(pt.word)
+            if (normalized.isEmpty()) continue
+            val subIds = if (isSentencePieceStyle) {
+                encodeSentencePieceWord(normalized)
+            } else {
+                encodeWordPieceWord(normalized)
+            }
+            for (id in subIds) {
+                out.add(id.toLong())
+            }
+        }
+        return out
+    }
+
     private data class PreToken(val word: String, val start: Int, val end: Int)
 
     private fun preTokenize(text: String): List<PreToken> {

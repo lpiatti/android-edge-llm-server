@@ -7,6 +7,7 @@ import com.edge.llm.server.edge.DownloadSnapshot
 import com.edge.llm.server.edge.EdgeDownloader
 import com.edge.llm.server.edge.OnnxEmbeddingEngine
 import com.edge.llm.server.edge.OnnxNerEngine
+import com.edge.llm.server.edge.OnnxRerankerEngine
 import com.edge.llm.server.edge.WebUiManager
 import com.edge.llm.server.edge.WebUiManifest
 import com.edge.llm.server.model.InferenceBackend
@@ -88,7 +89,19 @@ private data class AdminEdgeStatus(
     val ner_loaded: Boolean,
     val ner_model: String?,
     val ner_error: String?,
-    val anonymizer_mode: String
+    val anonymizer_mode: String,
+    val reranker_loaded: Boolean,
+    val reranker_model: String?,
+    val reranker_error: String?,
+    val tts_ready: Boolean,
+    val ocr_ready: Boolean
+)
+
+@Serializable
+private data class AdminCrashLogResponse(
+    val exists: Boolean,
+    val content: String? = null,
+    val modified_ms: Long? = null
 )
 
 @Serializable
@@ -290,7 +303,12 @@ fun Route.installAdminRoutes(
                     ner_loaded = OnnxNerEngine.isLoaded,
                     ner_model = OnnxNerEngine.activeModelName,
                     ner_error = OnnxNerEngine.lastError,
-                    anonymizer_mode = if (OnnxNerEngine.isLoaded) "hybrid (rules + onnx-ner)" else "rules (deterministic)"
+                    anonymizer_mode = if (OnnxNerEngine.isLoaded) "hybrid (rules + onnx-ner)" else "rules (deterministic)",
+                    reranker_loaded = OnnxRerankerEngine.isLoaded,
+                    reranker_model = OnnxRerankerEngine.activeModelName,
+                    reranker_error = OnnxRerankerEngine.lastError,
+                    tts_ready = true,
+                    ocr_ready = true
                 ),
                 webui = AdminWebUiSummary(
                     is_bootstrap = installedManifest == null,
@@ -450,6 +468,42 @@ fun Route.installAdminRoutes(
         OnnxNerEngine.unload()
         context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE).edit().remove("onnx_ner_dir").apply()
         call.respond(AdminOkResponse(ok = true, message = "ONNX NER model unloaded."))
+    }
+
+    post("/admin/onnx/reranker/load") {
+        if (!requireAdminPin(call)) return@post
+        try {
+            val req = call.receive<AdminOnnxLoadRequest>()
+            OnnxRerankerEngine.load(File(req.dir_path))
+            context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE)
+                .edit().putString("onnx_reranker_dir", req.dir_path).apply()
+            call.respond(AdminOkResponse(ok = true, message = "Loaded Reranker model: ${OnnxRerankerEngine.activeModelName}"))
+        } catch (e: Exception) {
+            call.respond(HttpStatusCode.BadRequest, OaiErrorBody(OaiError(e.message ?: "Failed to load ONNX reranker model", "invalid_request_error")))
+        }
+    }
+
+    post("/admin/onnx/reranker/unload") {
+        if (!requireAdminPin(call)) return@post
+        OnnxRerankerEngine.unload()
+        context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE).edit().remove("onnx_reranker_dir").apply()
+        call.respond(AdminOkResponse(ok = true, message = "ONNX Reranker model unloaded."))
+    }
+
+    get("/admin/crash-log") {
+        if (!requireAdminPin(call)) return@get
+        val crashFile = File(context.filesDir, "crash_log.txt")
+        if (crashFile.exists() && crashFile.isFile) {
+            call.respond(
+                AdminCrashLogResponse(
+                    exists = true,
+                    content = crashFile.readText(Charsets.UTF_8).take(16_000),
+                    modified_ms = crashFile.lastModified()
+                )
+            )
+        } else {
+            call.respond(AdminCrashLogResponse(exists = false))
+        }
     }
 
     // --- Web UI Hot-Updater Endpoints ---

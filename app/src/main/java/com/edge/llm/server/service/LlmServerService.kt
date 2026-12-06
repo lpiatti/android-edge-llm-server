@@ -15,6 +15,8 @@ import androidx.core.app.NotificationCompat
 import com.edge.llm.server.api.AdminPinStore
 import com.edge.llm.server.api.ApiKeyStore
 import com.edge.llm.server.api.edgeApiModule
+import com.edge.llm.server.edge.AndroidTtsEngine
+import com.edge.llm.server.edge.OcrEngine
 import com.edge.llm.server.model.InferenceBackend
 import com.edge.llm.server.model.ModelManager
 import com.edge.llm.server.model.RequestQueue
@@ -328,6 +330,8 @@ class LlmServerService : Service() {
         }
         
         releaseLocks()
+        try { AndroidTtsEngine.shutdown() } catch (_: Exception) {}
+        try { OcrEngine.close() } catch (_: Exception) {}
         activeRequestQueue = null
         ServerConsole.log("LlmServerService destroyed (1-model GPU cache preserved).")
     }

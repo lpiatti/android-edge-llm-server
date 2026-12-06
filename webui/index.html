@@ -27,6 +27,9 @@
     <button class="nav-btn" data-page="chat" onclick="go('chat')">Chat</button>
     <button class="nav-btn" data-page="pii" onclick="go('pii')">PII Anonymizer</button>
     <button class="nav-btn" data-page="embeddings" onclick="go('embeddings')">Embeddings</button>
+    <button class="nav-btn" data-page="reranker" onclick="go('reranker')">Reranker</button>
+    <button class="nav-btn" data-page="tts" onclick="go('tts')">Voice TTS</button>
+    <button class="nav-btn" data-page="ocr" onclick="go('ocr')">OCR</button>
     <button class="nav-btn" data-page="hub" onclick="go('hub')">Model Hub</button>
     <button class="nav-btn" data-page="diagnostics" onclick="go('diagnostics')">Diagnostics</button>
     <button class="nav-btn" data-page="logs" onclick="go('logs')">Logs</button>
@@ -54,7 +57,10 @@
         <p class="page-sub">Overview of your Android edge AI node. Choose a workspace below.</p>
         <div id="hwAdviceBanner" class="notice hidden"></div>
         <div id="globalDlBanner" class="card hidden">
-          <h3>Active Download</h3>
+          <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+            <h3 id="globalDlTitle" style="margin:0;">Active Download</h3>
+            <button id="globalDlAction" class="btn ok hidden" onclick="goDownloadedTarget()">Load Now &rarr;</button>
+          </div>
           <div id="globalDlLabel" class="sub">—</div>
           <div class="bar-wrap"><div id="globalDlBar" class="bar-fill" style="width:0%"></div></div>
         </div>
@@ -80,6 +86,7 @@
             <h3>Edge Helpers</h3>
             <div id="dPii" class="sub">PII: Rules</div>
             <div id="dEmb" class="sub">Embeddings: Unloaded</div>
+            <div id="dRerank" class="sub">Reranker: Unloaded | TTS/OCR: Ready</div>
             <div id="dCache" class="sub">GPU Cache: 0 MB</div>
           </div>
         </div>
@@ -89,6 +96,9 @@
           <div class="card nav-card" onclick="go('chat')"><h3>Chat Tester &rarr;</h3><div class="sub">Interactive streaming chat with TTFT &amp; decode tok/s telemetry.</div></div>
           <div class="card nav-card" onclick="go('pii')"><h3>PII Anonymizer &rarr;</h3><div class="sub">Mask Italian CF, P.IVA, IBAN, Email, Phone &amp; optional ONNX NER entities before cloud LLMs.</div></div>
           <div class="card nav-card" onclick="go('embeddings')"><h3>Embeddings &rarr;</h3><div class="sub">Run local CPU ONNX embeddings via /v1/embeddings and Ollama /api/embed.</div></div>
+          <div class="card nav-card" onclick="go('reranker')"><h3>Reranker &rarr;</h3><div class="sub">Cross-Encoder document relevance ranking via /v1/rerank.</div></div>
+          <div class="card nav-card" onclick="go('tts')"><h3>Voice TTS &rarr;</h3><div class="sub">Zero-RAM Android speech synthesis via /v1/audio/speech (WAV).</div></div>
+          <div class="card nav-card" onclick="go('ocr')"><h3>OCR &rarr;</h3><div class="sub">On-device ML Kit text extraction from images via /v1/ocr.</div></div>
           <div class="card nav-card" onclick="go('hub')"><h3>Model Hub &rarr;</h3><div class="sub">Download verified ONNX &amp; .litertlm models from Hugging Face with 1 click.</div></div>
           <div class="card nav-card" onclick="go('diagnostics')"><h3>Diagnostics &rarr;</h3><div class="sub">Run M1 prefill benchmark (500–4000 tok) and M4 4/4 tool-calling self-test.</div></div>
         </div>
@@ -236,20 +246,105 @@
         </div>
       </section>
 
+      <!-- RERANKER -->
+      <section id="page-reranker" class="page">
+        <h1 class="page-title">ONNX Cross-Encoder Reranker</h1>
+        <p class="page-sub">Score and sort candidate RAG passages against a query via <code>POST /v1/rerank</code> (independent CPU ONNX Runtime).</p>
+        <div class="notice">
+          <strong>Setup in 2 steps:</strong> Download <code>ms-marco-MiniLM-L-6-v2</code> (23 MB) or <code>bge-reranker-base</code> (278 MB, multilingual) from <strong>Model Hub</strong> &rarr; load it below.
+        </div>
+        <div class="card">
+          <h3>Select &amp; Load Reranker Model</h3>
+          <div class="row">
+            <div class="col"><select id="rerankSelect"></select></div>
+            <button class="btn ok" onclick="loadOnnxRerank()">Load Reranker</button>
+            <button class="btn sec" onclick="unloadOnnxRerank()">Unload</button>
+          </div>
+          <div id="rerankStatus" class="sub" style="margin-top:8px;">Unloaded</div>
+        </div>
+        <div class="card">
+          <h3>Interactive Rerank Tester</h3>
+          <label>Query</label>
+          <input id="rerankQuery" value="Come pagare il modello F24 in scadenza?" style="margin-bottom:10px;">
+          <label>Candidate Documents (one per line)</label>
+          <textarea id="rerankDocs" rows="4">Il gatto dorme sul divano tutto il pomeriggio.
+La scadenza del modello F24 può essere pagata tramite home banking o sportello bancario.
+Le impostazioni Wi-Fi dello smartphone migliorano la ricezione in salotto.</textarea>
+          <div class="row" style="margin:10px 0;">
+            <button class="btn" onclick="testRerank()">Rerank Documents</button>
+            <span id="rerankMeta" class="sub"></span>
+          </div>
+          <div id="rerankOut" class="code-box">Load a reranker model and press "Rerank Documents".</div>
+        </div>
+        <div class="card">
+          <h3>API Example</h3>
+          <div class="code-box" id="rerankCurl"></div>
+        </div>
+      </section>
+
+      <!-- VOICE TTS -->
+      <section id="page-tts" class="page">
+        <h1 class="page-title">Voice TTS (Android Native)</h1>
+        <p class="page-sub">Synthesize offline speech (WAV audio) using the phone's built-in Android <code>TextToSpeech</code> engine via <code>POST /v1/audio/speech</code>.</p>
+        <div class="card">
+          <h3>Available Voices</h3>
+          <div class="row" style="margin-bottom:8px;">
+            <div class="col"><select id="ttsVoiceSelect"><option value="">Default system locale</option></select></div>
+            <div style="width:120px;"><label>Language</label><input id="ttsLang" value="it-IT"></div>
+            <div style="width:95px;"><label>Speed</label><input id="ttsSpeed" type="number" step="0.1" min="0.5" max="2.5" value="1.0"></div>
+            <button class="btn sec" style="align-self:flex-end;" onclick="loadTtsVoices()">Refresh Voices</button>
+          </div>
+          <label>Text to Speak</label>
+          <textarea id="ttsInput" rows="3">Ciao Luigi, il server edge Android è pronto sulla rete locale.</textarea>
+          <div class="row" style="margin:10px 0;">
+            <button id="ttsBtn" class="btn ok" onclick="playTts()">Synthesize &amp; Play WAV</button>
+            <span id="ttsMeta" class="sub"></span>
+          </div>
+          <audio id="ttsAudio" controls style="width:100%;"></audio>
+        </div>
+        <div class="card">
+          <h3>API Example</h3>
+          <div class="code-box" id="ttsCurl"></div>
+        </div>
+      </section>
+
+      <!-- OCR -->
+      <section id="page-ocr" class="page">
+        <h1 class="page-title">On-Device OCR (ML Kit)</h1>
+        <p class="page-sub">Extract text blocks and bounding boxes locally via <code>POST /v1/ocr</code> (raw image bytes or base64 JSON).</p>
+        <div class="card">
+          <h3>Image Text Extraction</h3>
+          <div class="row" style="margin-bottom:10px;">
+            <div class="col"><input id="ocrFile" type="file" accept="image/*"></div>
+            <button id="ocrBtn" class="btn ok" onclick="testOcr()">Run OCR</button>
+            <span id="ocrMeta" class="sub"></span>
+          </div>
+          <textarea id="ocrOut" rows="8" readonly placeholder="Extracted text will appear here..."></textarea>
+        </div>
+        <div class="card">
+          <h3>API Example</h3>
+          <div class="code-box" id="ocrCurl"></div>
+        </div>
+      </section>
+
       <!-- MODEL HUB -->
       <section id="page-hub" class="page">
         <h1 class="page-title">Trusted Model Hub</h1>
         <p class="page-sub">Download ONNX helper models and <code>.litertlm</code> LLMs directly onto the phone from Hugging Face.</p>
         <div id="hubDlCard" class="card hidden">
-          <h3>Transfer Progress</h3>
+          <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+            <h3 style="margin:0;">Transfer Progress</h3>
+            <button id="hubDlLoadBtn" class="btn ok hidden" onclick="goDownloadedTarget()">Load Downloaded Model &rarr;</button>
+          </div>
           <div id="hubDlText" class="sub">—</div>
           <div class="bar-wrap" style="margin-bottom:10px;"><div id="hubDlBar" class="bar-fill" style="width:0%"></div></div>
-          <button class="btn danger" onclick="cancelDownload()">Cancel Download</button>
+          <button id="hubDlCancelBtn" class="btn danger" onclick="cancelDownload()">Cancel Download</button>
         </div>
         <div class="row" style="margin-bottom:12px;">
           <div class="seg">
             <button id="hubAll" class="active" onclick="filterHub('all')">All</button>
             <button id="hubEmb" onclick="filterHub('embedding')">Embeddings</button>
+            <button id="hubRerank" onclick="filterHub('reranker')">Rerankers</button>
             <button id="hubNer" onclick="filterHub('ner')">NER / PII</button>
             <button id="hubLlm" onclick="filterHub('llm')">LLM (.litertlm)</button>
           </div>
@@ -288,12 +383,21 @@
         </div>
         <div class="card">
           <h3>M4 — Tool Calling Self-Test (4/4)</h3>
-          <p class="sub" style="margin-bottom:10px;">Tests OpenAI (non-stream + stream) and Ollama (non-stream + stream) round-trips using a client-side simulated <code>get_device_time</code> tool.</p>
+          <p class="sub" style="margin-bottom:10px;">Tests OpenAI (non-stream + stream) and Ollama (non-stream + stream) round-trips using a client-side simulated <code>get_device_time</code> tool (60s per-step timeout).</p>
           <div class="row" style="margin-bottom:10px;">
             <button id="toolTestBtn" class="btn" onclick="runToolSelfTest()">Run Tool Test (4/4)</button>
+            <button id="toolAbortBtn" class="btn danger hidden" onclick="abortToolTest()">Stop Test</button>
             <span id="toolTestSummary" class="sub"></span>
           </div>
           <div id="toolTestOut" class="code-box">Press "Run Tool Test (4/4)" with a loaded LLM (Gemma 4 E2B or Mock).</div>
+        </div>
+        <div class="card">
+          <h3>Device Crash Handler Report (crash_log.txt)</h3>
+          <div class="row" style="margin-bottom:8px;">
+            <button class="btn sec" onclick="loadCrashLog()">Check Crash Log</button>
+            <span id="crashLogMeta" class="sub">Startup crash diagnostics remain active on Android.</span>
+          </div>
+          <div id="crashLogOut" class="code-box hidden"></div>
         </div>
       </section>
 
@@ -366,6 +470,9 @@
               <tr><td><code>GET /v1/models</code>, <code>POST /v1/chat/completions</code></td><td>OpenAI chat + streaming + native tools</td></tr>
               <tr><td><code>GET /api/version|tags|ps</code>, <code>POST /api/chat|generate|show</code></td><td>Ollama compatibility (Open WebUI ready)</td></tr>
               <tr><td><code>POST /v1/embeddings</code>, <code>POST /api/embed</code></td><td>Selectable CPU ONNX vector embeddings</td></tr>
+              <tr><td><code>POST /v1/rerank</code></td><td>ONNX Cross-Encoder document reranking</td></tr>
+              <tr><td><code>GET /v1/audio/voices</code>, <code>POST /v1/audio/speech</code></td><td>Android native offline TTS (WAV)</td></tr>
+              <tr><td><code>POST /v1/ocr</code></td><td>On-device ML Kit image text extraction</td></tr>
               <tr><td><code>POST /v1/anonymize</code>, <code>POST /v1/deanonymize</code></td><td>Reversible Italian PII + optional ONNX NER</td></tr>
               <tr><td><code>GET /ui</code>, <code>/admin/*</code></td><td>Decoupled Web UI &amp; PIN-protected control API</td></tr>
             </tbody>

@@ -30,6 +30,7 @@ import com.edge.llm.server.api.AdminPinStore
 import com.edge.llm.server.api.ApiKeyStore
 import com.edge.llm.server.edge.OnnxEmbeddingEngine
 import com.edge.llm.server.edge.OnnxNerEngine
+import com.edge.llm.server.edge.OnnxRerankerEngine
 import com.edge.llm.server.edge.WebUiManager
 import com.edge.llm.server.model.FeasibilityLevel
 import com.edge.llm.server.model.InferenceBackend
@@ -857,7 +858,8 @@ class MainActivity : AppCompatActivity() {
         } else {
             "Rules (CF, P.IVA, IBAN, Email, Phone)"
         }
-        edgeSummaryLabel.text = "PII Anonymizer: $nerText\nONNX Embeddings: $embText\nConfigure & test helper models in Web UI (/ui)."
+        val rerankText = if (OnnxRerankerEngine.isLoaded) OnnxRerankerEngine.activeModelName else "Unloaded"
+        edgeSummaryLabel.text = "PII Anonymizer: $nerText\nEmbeddings: $embText | Reranker: $rerankText\nVoice TTS & ML Kit OCR: ready (/v1/audio/speech, /v1/ocr)"
     }
 
     private fun showPinDialog() {
