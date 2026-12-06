@@ -82,15 +82,14 @@ jobs:
           m['sha256'] = '$SHA256'
           pathlib.Path('dist/manifest.json').write_text(json.dumps(m, indent=2) + '\n', encoding='utf-8')
           "
+          cp app/build/outputs/apk/debug/app-debug.apk dist/edge-llm-server-debug.apk
+          ls -lh dist/
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: edge-llm-server-debug-apk
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            dist/webui.zip
-            dist/manifest.json
+          path: dist/
           if-no-files-found: error
           retention-days: 7
 
@@ -117,7 +116,7 @@ jobs:
           SOURCE_REF: ${{ github.head_ref || github.ref_name }}
         run: |
           set -euo pipefail
-          mv app-debug.apk edge-llm-server-debug.apk
+          ls -la
           gh release delete dev-latest --cleanup-tag --yes || true
           gh release create dev-latest edge-llm-server-debug.apk webui.zip manifest.json \
             --prerelease \
