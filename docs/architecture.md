@@ -1,118 +1,91 @@
 # Architecture
 
+Architecture as it is at tag `v1`, plus the direction set by [roadmap.md](roadmap.md).
+
 ## Purpose
 
-Android Edge LLM Server is intended to become an Android-native edge AI server exposing local LLM inference through OpenAI-compatible APIs.
+Android-native edge server exposing local LLM inference through OpenAI- and
+Ollama-compatible HTTP APIs. It stays server-oriented: it must not evolve into a
+chat-centric Android app.
 
-The architecture must stay server-oriented. It must not evolve into a chat-centric Android application.
+## Principles
 
-## Architectural Principles
-
-1. Keep inference runtime independent from UI.
-2. Keep API compatibility independent from the selected runtime provider.
-3. Prefer incremental implementation over large rewrites.
-4. Reuse upstream runtime components where possible.
-5. Preserve build reproducibility and CI visibility.
-6. Document every architectural shift in persistent repository documents.
-
-## Conceptual Target Architecture
-
-```text
-InferenceProvider
-    -> ModelManager
-        -> RequestQueue
-            -> OpenAI-compatible Server
-            -> Web UI (static, served by Ktor)
-            -> Minimal Android UI
-```
+1. Inference runtime independent from UI and from the HTTP layer.
+2. API compatibility independent from the runtime provider.
+3. Incremental changes over rewrites.
+4. Build reproducibility and CI visibility (no local builds, see `AGENTS.md`).
+5. Every architectural shift recorded in `DECISIONI.md`.
 
 ## Components
 
-### InferenceProvider
+```text
+MainActivity (UI, 4 tabs)            LlmServerService (Foreground Service)
+  ENGINE  -> ModelManager  <----------  api/ApiServer (Ktor routes, OpenAI + Ollama)
+  DAEMON  -> start/stop, API key                 |  api/OpenAiApi, api/OllamaApi (DTO + mapping)
+  TEST    -> HTTP calls to localhost            v
+  LOGS    <- ServerConsole              RequestQueue (single worker, FIFO, 429)
+                                                |
+                                                v
+                     GenerationRequest -> InferenceProvider.generate() -> Flow<GenerationEvent>
+                                          (LiteRtLmInferenceProvider | MockInferenceProvider)
+```
 
-Abstracts the underlying inference runtime.
+### Inference layer (`model/`)
 
-LiteRT-LM (`.litertlm` format, Gemma 4) is the first concrete provider implementation (ADR 12). ONNX Runtime and MediaPipe Tasks GenAI remain candidate backlog providers behind the same unified `InferenceProvider` interface.
+- `ChatTypes.kt`: engine-agnostic request/event types (`ChatTurn`, `ToolDefinition`,
+  `GenerationRequest`, `GenerationEvent`).
+- `ConversationPlanner.kt`: splits a stateless request into system instruction, history and
+  input; decides when the cached conversation can be reused.
+- `GenerationPipeline.kt`: server-side `stop` sequences and result aggregation.
+- `LiteRtLmInferenceProvider.kt`: LiteRT-LM SDK mapping — native history, native tool calling
+  (`automaticToolCalling = false`), `maxOutputToken`, constrained JSON, KV reuse, cancellation.
+- `InferenceProvider.kt`: the interface and the mock provider (also simulates tool calls).
 
-Responsibilities:
+All of it except the LiteRT-LM provider is pure Kotlin and covered by JVM tests.
 
-- expose a stable local interface for model loading and token generation
-- hide runtime-specific details (LiteRT-LM C++ bindings, session lifecycle)
-- allow future addition of alternate runtime providers behind the common interface
+### ModelManager (`model/ModelManager.kt`)
 
-### ModelManager
+Model lifecycle: selection via system file picker, load/unload, active model, CPU/GPU
+choice, context size, hardware profile (SoC, OpenCL), RAM feasibility audit (pre-flight
+refusal with "force"), crash marker for loads killed by the OS, cache purge of non-model
+files in the dedicated models directory.
 
-Owns model lifecycle at application level.
+### RequestQueue (`model/RequestQueue.kt`)
 
-Expected responsibilities:
+Single-worker FIFO, depth 4, timeout 120 s, HTTP 429 with `Retry-After` on overflow or
+timeout. Streaming holds the worker until completion. Unit-tested.
 
-- model discovery and file picking
-- model metadata extraction
-- model loading and unloading
-- active model tracking
-- memory pre-flight checks and model validation rules
+### Server layer (`service/LlmServerService.kt`, `api/`)
 
-### RequestQueue
+`LlmServerService` hosts Ktor CIO inside a Foreground Service (`specialUse`), `PARTIAL_WAKE_LOCK`, high-performance
+`WifiLock`, `START_STICKY`, `BootReceiver`. Bind host selectable (all / Wi-Fi / cellular).
+Endpoints and their compatibility status: [api-contract.md](api-contract.md) §0.
+Stability rules: [daemon-stability-guidelines.md](daemon-stability-guidelines.md).
 
-Serializes inference requests on a single worker queue in FIFO order (ADR 13 and `fable5/architettura-api.md` §4).
+### Android UI (`ui/MainActivity.kt`, `ui/UiComponents.kt`) & Decoupled Web UI (`webui/`, `edge/`)
 
-Expected responsibilities:
+Programmatic Kotlin, no XML, no Compose, minimal appliance TUI style on device:
+- Flow: crash report (`crash_log.txt`, if any) → permission onboarding → 2 tabs (`CONTROL` | `LOGS`), model picker, `CPU/GPU/NPU`, `CTX`, RAM/Hardware profile (`HardwareProfile`, including 6 GB Galaxy S20 FE hints), GPU cache clear.
+- Embedded `assets/webui/index.html` (~4 KB) acts solely as a PIN-protected bootstrap to download/upload and atomically install `webui.zip` into `filesDir/webui/` via `WebUiManager` (`ZipInstaller`, Zip Slip + SHA-256 verification).
+- Multi-page decoupled Web UI (`webui/`) provides Dashboard, LLM Engine, Chat, PII Anonymizer, Embeddings, Reranker, Voice TTS, OCR, Model Hub (`EdgeDownloader` + `catalog.json`), Diagnostics (M1 Prefill Benchmark + live M4 Tool Calling Self-Test + Crash Log viewer), Logs, and Settings & Guides.
 
-- enqueue incoming inference requests (OpenAI `/v1/chat/completions` and Ollama `/api/chat`)
-- process requests strictly sequentially on a dedicated single coroutine worker to prevent concurrent execution crashes and RAM exhaustion
-- reject incoming requests with HTTP 429 (`Too Many Requests`) when queue capacity is reached
-- isolate request lifecycle from Android UI lifecycle
+### Edge Helpers & Downloads (`edge/`)
 
-### OpenAI-compatible Server
+- `OnnxEmbeddingEngine` + `WordPieceTokenizer`: CPU ONNX Runtime (`1.32.0`) serving `/v1/embeddings` and Ollama `/api/embed` + `/api/embeddings`.
+- `OnnxRerankerEngine` + `WordPieceTokenizer.tokenizePair`: Cross-Encoder ONNX reranker serving `POST /v1/rerank`.
+- `PiiAnonymizerEngine` + `OnnxNerEngine`: deterministic Italian PII rules + optional ONNX NER serving `/v1/anonymize` and `/v1/deanonymize`.
+- `AndroidTtsEngine`: offline native `TextToSpeech` WAV synthesis serving `GET /v1/audio/voices` and `POST /v1/audio/speech`.
+- `OcrEngine`: on-device bundled ML Kit Latin OCR (`com.google.mlkit:text-recognition:16.0.1`) serving `POST /v1/ocr`.
+- `EdgeDownloader`: HTTPS-only downloader restricted to trusted hosts (`DownloadSecurity`) with optional `hf_token` sent exclusively to Hugging Face hosts.
 
-Exposes local network endpoints compatible with OpenAI and Ollama clients.
+## Module boundaries
 
-Supported and planned endpoints:
-
-- GET /health
-- GET /v1/models
-- POST /v1/chat/completions
-- GET /api/version
-- GET /api/show
-- POST /api/chat
-- POST /api/generate
-
-### Web UI (static, served by Ktor)
-
-Browser-based control surface served directly by Ktor on the local LAN.
-Provides complete interaction (chat, diagnostics, configuration) from any browser client and can be updated independently without rebuilding the APK.
-
-### Minimal Android UI
-
-Minimal, local control surface programmatically built in pure Kotlin (no XML, no Compose).
-Confined to local device controls: model selection via native file picker, server daemon toggle, log console inspection, and self-contained test ping.
-
-## Module Boundary Direction
-
-The implementation maintains these strict boundaries:
-
-| Area | Should Own | Should Not Own |
+| Area | Owns | Must not own |
 |---|---|---|
-| Runtime provider | Runtime-specific loading, execution, and token generation | Android UI state or HTTP mapping |
-| Model manager | Model lifecycle and memory safety validation | HTTP request parsing |
-| Request queue | Serialized FIFO request queueing and backpressure (429) | View rendering or model execution details |
-| Server layer | HTTP endpoints, SSE formatting, and compatibility mapping | Runtime implementation details |
-| UI layer (Android) | Device controls, model picking, and manual test pings | Inference pipeline or server lifecycle |
-| Web UI (LAN) | Browser-based chat and status surface | Device-specific Android controls |
+| Runtime provider | Engine loading, execution, token generation | UI state, HTTP mapping |
+| ModelManager | Model lifecycle, memory checks | HTTP parsing |
+| RequestQueue | Serialization and backpressure | Rendering, engine details |
+| Server layer | Endpoints, SSE/NDJSON, compatibility mapping, prompt assembly call | Engine internals |
+| Android UI | Device controls, model picking, tests via HTTP | Inference pipeline, server lifecycle |
 
-## Phasing & Roadmap
-
-- **Phases 0–4:** COMPLETED (Bootstrap, Garden analysis, reproducible CI build, minimal HTTP server, LiteRT-LM runtime integration).
-- **Phase 5 (Stabilization & API Semantics):** Governed by the 8 operational sessions in [`fable5/roadmap-sessioni.md`](../fable5/roadmap-sessioni.md).
-- **Phase 6 (Edge Extensions & Backlog):** Governed by [`fable5/backlog.md`](../fable5/backlog.md).
-
-## Resolved Questions
-
-The architectural questions from the bootstrap phase are resolved as follows:
-
-- **Android project template:** Minimal Kotlin programmatic skeleton without Compose/XML for lightweight APK and build reproducibility (ADR 5, ADR 6).
-- **Runtime engine:** LiteRT-LM (`litertlm-android`) selected as primary concrete provider (ADR 12).
-- **Embedded HTTP server:** Ktor CIO chosen for asynchronous coroutine performance and low memory overhead (ADR 4).
-- **Background execution & Doze:** Android Foreground Service (`specialUse` on API 34) with `PARTIAL_WAKE_LOCK` and high-performance `WifiLock` (ADR 2, ADR 11).
-- **Request concurrency model:** Single-worker FIFO `RequestQueue` rejecting with HTTP 429 upon capacity overflow (ADR 13).
-
+Closing or swiping away the UI must not stop the server nor release locks.

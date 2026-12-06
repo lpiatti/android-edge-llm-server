@@ -143,7 +143,7 @@ class StatusIsland(context: Context) : LinearLayout(context) {
         val activeHost = if (LlmServerService.activeBindHost == "0.0.0.0") "All (0.0.0.0)" else LlmServerService.activeBindHost
         interfaceText.text = "Bind Interface: $activeHost"
 
-        val queueCount = com.edge.llm.server.util.ServerStats.queuedRequests
+        val queueCount = LlmServerService.activeRequestQueue?.queuedRequestsCount ?: 0
         cpuText.text = "Inference Queue: $queueCount/4 Slots"
         cpuText.setTextColor(
             when {
@@ -155,7 +155,7 @@ class StatusIsland(context: Context) : LinearLayout(context) {
     }
 
     /**
-     * Dynamically updates the text and colors of status items, indicating CPU/GPU hardware backend.
+     * Dynamically updates status text and colors, showing backend and active CTX.
      */
     fun update(
         serverRunning: Boolean,
@@ -164,7 +164,8 @@ class StatusIsland(context: Context) : LinearLayout(context) {
         isMock: Boolean,
         modelName: String,
         modelLoading: Boolean,
-        isGpu: Boolean
+        backendName: String,
+        maxNumTokens: Int? = null
     ) {
         if (serverRunning) {
             val hostStr = if (bindHost == "0.0.0.0") "localhost" else bindHost
@@ -179,7 +180,8 @@ class StatusIsland(context: Context) : LinearLayout(context) {
             modelStatusText.text = "⏳ ENGINE: LOADING..."
             modelStatusText.setTextColor(Color.parseColor("#FFBB33"))
         } else if (modelLoaded) {
-            val backendStr = if (isMock) "" else (if (isGpu) " (GPU)" else " (CPU)")
+            val ctxStr = maxNumTokens?.let { " · ${it / 1024}K" } ?: ""
+            val backendStr = if (isMock) "" else " ($backendName$ctxStr)"
             val typeStr = if (isMock) "Mock Engine" else modelName
             modelStatusText.text = "🧠 ENGINE: $typeStr$backendStr"
             modelStatusText.setTextColor(Color.parseColor("#00FF66"))

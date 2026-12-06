@@ -5,8 +5,8 @@
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android") version "2.2.0"
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.2.0"
+    id("org.jetbrains.kotlin.android") version "2.3.21"
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.3.21"
 }
 
 android {
@@ -28,8 +28,13 @@ android {
         targetSdk = 34
         
         // Version codes for app updates
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 6
+        versionName = "2.4.0"
+
+        // Package only 64-bit ARM native libs (shrinks APK from ~210 MB to ~55 MB)
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -44,14 +49,22 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     compileOptions {
         // Target Java 17, standard for modern AGP and Kotlin Android builds
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
 
-    kotlinOptions {
-        jvmTarget = "17"
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
@@ -66,19 +79,25 @@ dependencies {
     implementation("com.google.android.material:material:1.11.0")
 
     // Ktor Server Core & CIO Engine
-    implementation("io.ktor:ktor-server-core:3.0.3")
-    implementation("io.ktor:ktor-server-cio:3.0.3")
+    implementation("io.ktor:ktor-server-core:3.4.3")
+    implementation("io.ktor:ktor-server-cio:3.4.3")
     
     // Ktor Content Negotiation and Kotlinx JSON serialization
-    implementation("io.ktor:ktor-server-content-negotiation:3.0.3")
-    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.3")
+    implementation("io.ktor:ktor-server-content-negotiation:3.4.3")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.4.3")
 
-    // Kotlinx Coroutines explicitly aligned to 1.11.0 to eliminate NoSuchMethodError in LiteRT-LM 0.16.1 (Issue #2812 / #3334)
+    // Kotlinx Coroutines explicitly aligned to 1.11.0
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
-    // Official LiteRT-LM Android SDK for on-device inference
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
+    // Official LiteRT-LM Android SDK for on-device inference (0.18.1 aligned with Google AI Edge Gallery & AGP 8.2 D8)
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.1")
+
+    // ONNX Runtime Mobile for selectable CPU embeddings, reranker and NER/PII models
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+
+    // Google ML Kit on-device bundled Latin OCR
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     // Basic Testing Frameworks (needed for standard template structure)
     testImplementation("junit:junit:4.13.2")

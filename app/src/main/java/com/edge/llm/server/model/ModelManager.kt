@@ -6,9 +6,11 @@ import android.os.Build
 import android.os.Environment
 import com.edge.llm.server.util.LogCategory
 import com.edge.llm.server.util.ServerConsole
+import com.edge.llm.server.util.ServerStats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Date
 
 /**
  * Diagnostic report of system physical RAM.
@@ -40,30 +42,6 @@ data class PurgeResult(
 )
 
 /**
- * Hardware profile capturing CPU, GPU, SoC and architecture characteristics.
- */
-data class HardwareProfile(
-    val manufacturer: String,
-    val model: String,
-    val deviceCodename: String,
-    val soc: String,
-    val cpuCores: Int,
-    val primaryAbi: String,
-    val isOpenClAvailable: Boolean,
-    val isLowRamDevice: Boolean,
-    val androidVersion: String
-) {
-    fun summaryLine(): String {
-        val openClTag = if (isOpenClAvailable) "OpenCL Available" else "No OpenCL"
-        return "SoC: $soc | CPU: $cpuCores Cores ($primaryAbi) | GPU: $openClTag"
-    }
-
-    fun fullDeviceLine(): String {
-        return "$manufacturer $model ($deviceCodename) - $androidVersion"
-    }
-}
-
-/**
  * Feasibility classification levels for loading heavy LLMs.
  */
 enum class FeasibilityLevel {
@@ -87,24 +65,47 @@ data class FeasibilityAudit(
 )
 
 /**
- * Result of aggressive memory sweep.
+ * Lightweight hardware profile for device-aware RAM & backend hints (e.g., Galaxy S20 FE 6 GB).
  */
-data class DeepSweepResult(
-    val appsTargeted: Int,
-    val cacheFilesDeleted: Int,
-    val cacheBytesFreed: Long,
-    val jvmBytesFreed: Long,
-    val availRamBeforeMb: Long,
-    val availRamAfterMb: Long
-) {
-    val netRamFreedMb: Long get() = maxOf(0L, availRamAfterMb - availRamBeforeMb)
-}
+data class HardwareProfile(
+    val manufacturer: String,
+    val model: String,
+    val deviceCodename: String,
+    val soc: String,
+    val cpuCores: Int,
+    val primaryAbi: String,
+    val isOpenClAvailable: Boolean,
+    val totalRamGb: Double,
+    val is6GbClass: Boolean,
+    val isExynosOrMaliHint: Boolean,
+    val advice: String
+)
+
+/**
+ * Descriptor for a user-supplied ONNX model folder under /sdcard/Download/llm-server/models/onnx/.
+ */
+data class OnnxModelDescriptor(
+    val name: String,
+    val dirPath: String,
+    val onnxFilePath: String,
+    val sizeBytes: Long,
+    val hasTokenizer: Boolean,
+    val tokenizerType: String?,
+    val hasConfig: Boolean,
+    val inferredKind: String // "embedding" | "ner" | "generic"
+)
 
 /**
  * ModelManager: A thread-safe global singleton that owns the model lifecycle at application level,
- * resolving local storage directory weights, listing discovered models, and swapping active providers.
+ * resolving local storage directory weights, maintaining a persistent 1-model GPU cache slot,
+ * and swapping active providers without copying multi-GB model files.
  */
 object ModelManager {
+
+    const val DEFAULT_MAX_NUM_TOKENS = 2048
+    private const val CACHE_DIR_NAME = "litertlm_cache"
+    private const val CACHE_MARKER_FILE = "active_cache_model.txt"
+    private const val LOADING_MARKER = "loading.marker"
 
     @Volatile
     var activeProvider: InferenceProvider = MockInferenceProvider()
@@ -127,12 +128,54 @@ object ModelManager {
         private set
 
     @Volatile
-    var isGpuActive: Boolean = false
+    var activeBackend: InferenceBackend = InferenceBackend.CPU
         private set
+
+    val isGpuActive: Boolean
+        get() = activeBackend == InferenceBackend.GPU
 
     @Volatile
     var loadingError: String? = null
         private set
+
+    /** Absolute path and size of the loaded model file (null/0 in mock mode). */
+    @Volatile
+    var activeModelPath: String? = null
+        private set
+
+    @Volatile
+    var activeModelSizeBytes: Long = 0L
+        private set
+
+    @Volatile
+    var activeModelLoadedAt: Long = 0L
+        private set
+
+    /** Context window requested at load time. */
+    @Volatile
+    var activeMaxNumTokens: Int? = null
+        private set
+
+    /** Model id exposed by the APIs: file name without the `.litertlm` extension. */
+    val activeModelId: String
+        get() = activeModelName.removeSuffix(".litertlm")
+
+    /**
+     * Returns a diagnosis if the previous model load never completed (the process was killed
+     * during native initialization, typically out of memory), and clears the marker.
+     */
+    fun consumeStaleLoadingMarker(filesDir: File): String? {
+        val marker = File(filesDir, LOADING_MARKER)
+        if (!marker.exists()) return null
+        val details = try { marker.readText() } catch (e: Exception) { "" }
+        marker.delete()
+        return "The previous model load did not complete: the app was killed during native engine " +
+            "initialization (most likely out of memory or incompatible GPU driver).\n$details\n" +
+            "Suggestions: try CPU backend, reduce context window (1K or 2K), or pick a smaller 2B model."
+    }
+
+    /** True if a model load is known to have been interrupted by a process kill. */
+    fun hasStaleLoadingMarker(filesDir: File): Boolean = File(filesDir, LOADING_MARKER).exists()
 
     /**
      * Resolves real device physical RAM metrics using ActivityManager.
@@ -150,29 +193,48 @@ object ModelManager {
     }
 
     /**
-     * Resolves hardware specs useful for edge LLM inference (SoC, CPU cores, ABI, GPU OpenCL driver).
+     * Resolves hardware characteristics and tailors practical guidance for 6 GB / Exynos devices
+     * such as Galaxy S20 FE.
      */
     fun getHardwareProfile(context: Context): HardwareProfile {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mem = getSystemMemoryInfo(context)
         val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
                 val s = Build.SOC_MODEL
                 if (!s.isNullOrBlank() && s != Build.UNKNOWN) s else Build.HARDWARE
-            } catch (e: Throwable) {
+            } catch (_: Throwable) {
                 Build.HARDWARE
             }
         } else {
             Build.HARDWARE
         }
+        val boardAndHw = "${Build.HARDWARE} ${Build.BOARD} $soc".lowercase()
+        val isExynosOrMali = boardAndHw.contains("exynos") ||
+            boardAndHw.contains("universal9") ||
+            boardAndHw.contains("s5e") ||
+            boardAndHw.contains("mali")
 
         val openClPaths = listOf(
             "/vendor/lib64/libOpenCL.so",
             "/system/vendor/lib64/libOpenCL.so",
-            "/system/lib64/libOpenCL.so",
-            "/vendor/lib/libOpenCL.so",
-            "/system/lib/libOpenCL.so"
+            "/system/lib64/libOpenCL.so"
         )
         val hasOpenCl = openClPaths.any { File(it).exists() }
+        val is6Gb = mem.totalMemGb <= 6.5
+
+        val advice = buildString {
+            if (is6Gb) {
+                append("6 GB RAM class: prefer 1B–1.5B INT4/Q8 models with CTX 1K–2K, or run ONNX helpers (Embeddings/NER/PII).")
+            } else {
+                append("8+ GB RAM class: 2B models run comfortably on GPU (CTX 2K–4K).")
+            }
+            if (isExynosOrMali) {
+                append(" Exynos/Mali detected: if GPU init fails, switch to CPU mode.")
+            }
+            if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) {
+                append(" Samsung tip: set Battery to Unrestricted.")
+            }
+        }
 
         return HardwareProfile(
             manufacturer = Build.MANUFACTURER.replaceFirstChar { it.uppercase() },
@@ -182,16 +244,23 @@ object ModelManager {
             cpuCores = Runtime.getRuntime().availableProcessors(),
             primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a",
             isOpenClAvailable = hasOpenCl,
-            isLowRamDevice = am.isLowRamDevice,
-            androidVersion = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+            totalRamGb = mem.totalMemGb,
+            is6GbClass = is6Gb,
+            isExynosOrMaliHint = isExynosOrMali,
+            advice = advice
         )
     }
 
     /**
-     * Audits whether the selected model can safely fit into available RAM, factoring in
-     * weights, OpenCL shader compilation buffers, and KV-cache context allocations.
+     * Evaluates whether the selected model can safely fit into available RAM, accounting for
+     * backend scratch buffers and KV-cache context size.
      */
-    fun auditModelFeasibility(context: Context, modelFile: File?): FeasibilityAudit {
+    fun auditModelFeasibility(
+        context: Context,
+        modelFile: File?,
+        maxNumTokens: Int = DEFAULT_MAX_NUM_TOKENS,
+        backend: InferenceBackend = InferenceBackend.GPU
+    ): FeasibilityAudit {
         val mem = getSystemMemoryInfo(context)
         if (modelFile == null || !modelFile.exists()) {
             return FeasibilityAudit(
@@ -206,26 +275,30 @@ object ModelManager {
             )
         }
 
-        val sizeBytes = modelFile.length()
-        val sizeMb = sizeBytes / (1024 * 1024)
-        // Peak memory estimate: Weights + GPU compilation scratch (~1.2GB) + KV cache (~0.6GB)
-        val estimatedPeakMb = (sizeMb * 1.25).toLong() + 800L
+        val sizeMb = modelFile.length() / (1024 * 1024)
+        val kvMb = ((maxNumTokens.coerceAtLeast(512) / 1024.0) * 160.0).toLong()
+        val backendOverheadMb = when (backend) {
+            InferenceBackend.GPU -> 500L
+            InferenceBackend.NPU -> 350L
+            InferenceBackend.CPU -> 250L
+        }
+        val estimatedPeakMb = (sizeMb * 1.15).toLong() + kvMb + backendOverheadMb
 
         val (level, rec) = when {
-            mem.availMemMb >= estimatedPeakMb + 400L -> {
-                FeasibilityLevel.SAFE to "Physical RAM is sufficient for standard GPU initialization."
+            mem.availMemMb >= estimatedPeakMb + 350L -> {
+                FeasibilityLevel.SAFE to "RAM looks sufficient for ${backend.name} (CTX ${maxNumTokens / 1024}K)."
             }
-            mem.availMemMb >= sizeMb + 400L -> {
-                FeasibilityLevel.TIGHT to "RAM is tight. Enable Samsung RAM Plus (6-8GB) and limit background processes to prevent LMK crash."
+            mem.availMemMb >= sizeMb + 300L -> {
+                FeasibilityLevel.TIGHT to "RAM is tight (~${estimatedPeakMb} MB peak vs ${mem.availMemMb} MB free). Prefer CTX 1K/2K or CPU if unstable."
             }
             else -> {
-                FeasibilityLevel.CRITICAL_OOM_RISK to "HIGH OOM RISK: Peak allocation (~${estimatedPeakMb}MB) exceeds available RAM (${mem.availMemMb}MB). Must run Deep Sweep, configure 8GB RAM Plus, or test in CPU mode ([ GPU: OFF ])."
+                FeasibilityLevel.CRITICAL_OOM_RISK to "HIGH OOM RISK: estimated peak (~${estimatedPeakMb} MB) exceeds free RAM (${mem.availMemMb} MB). Try CPU, CTX 1K, or a smaller 2B model."
             }
         }
 
         return FeasibilityAudit(
             modelFileName = modelFile.name,
-            modelSizeBytes = sizeBytes,
+            modelSizeBytes = modelFile.length(),
             modelSizeMb = sizeMb,
             estimatedPeakAllocationMb = estimatedPeakMb,
             currentAvailRamMb = mem.availMemMb,
@@ -236,76 +309,10 @@ object ModelManager {
     }
 
     /**
-     * Performs an aggressive memory sweep to maximize contiguous physical RAM before loading large LLMs:
-     * 1. Terminates cached 3rd-party background app processes.
-     * 2. Purges temporary compilation and cache files.
-     * 3. Executes JVM GC and object finalization.
-     */
-    fun performDeepRamSweep(context: Context): DeepSweepResult {
-        ServerConsole.log(LogCategory.ENGINE, "ModelManager: Starting Deep RAM Sweep...")
-        val memBefore = getSystemMemoryInfo(context)
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        var appsTargeted = 0
-
-        try {
-            val pm = context.packageManager
-            val installedApps = pm.getInstalledApplications(0)
-            val myPkg = context.packageName
-            installedApps.forEach { appInfo ->
-                val pkg = appInfo.packageName
-                if (pkg != myPkg && !pkg.startsWith("android") && !pkg.startsWith("com.android.systemui")) {
-                    try {
-                        am.killBackgroundProcesses(pkg)
-                        appsTargeted++
-                    } catch (e: Exception) {
-                        // Ignore individual package failures
-                    }
-                }
-            }
-            ServerConsole.log(LogCategory.ENGINE, "ModelManager: Swept cached background processes for $appsTargeted packages.")
-        } catch (e: Exception) {
-            ServerConsole.log(LogCategory.ENGINE, "ModelManager: Background sweep warning: ${e.message}")
-        }
-
-        val purgeRes = purgeCacheFiles(context)
-        val jvmFreed = trimMemoryAndCollectGarbage()
-        val memAfter = getSystemMemoryInfo(context)
-        val netFreed = maxOf(0L, memAfter.availMemMb - memBefore.availMemMb)
-        ServerConsole.log(LogCategory.ENGINE, "ModelManager: Deep Sweep completed. Net RAM freed: $netFreed MB (Available: ${memAfter.availMemMb} MB).")
-
-        return DeepSweepResult(
-            appsTargeted = appsTargeted,
-            cacheFilesDeleted = purgeRes.filesDeleted,
-            cacheBytesFreed = purgeRes.bytesFreed,
-            jvmBytesFreed = jvmFreed,
-            availRamBeforeMb = memBefore.availMemMb,
-            availRamAfterMb = memAfter.availMemMb
-        )
-    }
-
-    /**
-     * Trims JVM heap and requests the runtime to finalize non-referenced objects.
-     * Returns the approximate number of bytes reclaimed from the JVM heap.
-     */
-    fun trimMemoryAndCollectGarbage(): Long {
-        ServerConsole.log(LogCategory.ENGINE, "ModelManager: Running GC and memory finalization...")
-        val rt = Runtime.getRuntime()
-        val heapBefore = rt.totalMemory() - rt.freeMemory()
-        System.gc()
-        rt.runFinalization()
-        System.gc()
-        val heapAfter = rt.totalMemory() - rt.freeMemory()
-        val freedBytes = maxOf(0L, heapBefore - heapAfter)
-        ServerConsole.log(LogCategory.ENGINE, "ModelManager: Memory trim completed. Reclaimed ${freedBytes / 1024} KB of JVM heap.")
-        return freedBytes
-    }
-
-    /**
-     * Resolves the app-private cache directory dedicated to LiteRT-LM runtime compilation artifacts.
-     * Ensures the directory exists before returning.
+     * Resolves the app-private cache directory dedicated to LiteRT-LM compiled GPU/runtime artifacts.
      */
     fun getPrivateCacheDirectory(context: Context): File {
-        val cacheDir = File(context.cacheDir, "litertlm_cache")
+        val cacheDir = File(context.cacheDir, CACHE_DIR_NAME)
         if (!cacheDir.exists()) {
             cacheDir.mkdirs()
         }
@@ -313,50 +320,107 @@ object ModelManager {
     }
 
     /**
-     * Purges temporary cache files generated during inference or GPU compilation.
-     * Cleans both the private app cache directory and cleans up any orphan cache files
-     * left in public storage (/sdcard/Download/llm-server/models/ and /sdcard/Download/).
-     * In the dedicated models directory, all non-.litertlm files (such as .bin, .tmp, .cache)
-     * are deleted unconditionally, while genuine .litertlm model weight files are strictly preserved.
+     * 1-Model Cache Slot: keeps the compiled cache if the same model file is reloaded,
+     * and clears it automatically before switching to a different model so storage never grows unbounded.
      */
-    fun purgeCacheFiles(context: Context? = null): PurgeResult {
+    fun prepareCacheForModel(context: Context, modelPath: String): File {
+        val cacheDir = getPrivateCacheDirectory(context)
+        val modelFile = File(modelPath)
+        val fingerprint = "$modelPath|${modelFile.length()}|${modelFile.lastModified()}"
+        val markerFile = File(cacheDir, CACHE_MARKER_FILE)
+        val existing = if (markerFile.exists()) {
+            try { markerFile.readText().trim() } catch (e: Exception) { "" }
+        } else {
+            ""
+        }
+
+        if (existing == fingerprint) {
+            ServerConsole.log(LogCategory.ENGINE, "Cache Slot: Reusing persistent GPU/runtime cache for ${modelFile.name}.")
+        } else {
+            val cleared = clearGpuCache(context)
+            if (cleared.filesDeleted > 0) {
+                ServerConsole.log(LogCategory.ENGINE, "Cache Slot: Model changed — evicted previous cache (${cleared.filesDeleted} files, ${cleared.bytesFreed / (1024 * 1024)} MB).")
+            }
+            if (!cacheDir.exists()) cacheDir.mkdirs()
+            try {
+                markerFile.writeText(fingerprint)
+            } catch (e: Exception) {
+                ServerConsole.log(LogCategory.ENGINE, "Cache Slot warning: failed to write cache marker: ${e.message}")
+            }
+        }
+        return cacheDir
+    }
+
+    /**
+     * Total bytes currently used by the 1-model compiled cache slot.
+     */
+    fun getGpuCacheSizeBytes(context: Context): Long {
+        val cacheDir = File(context.cacheDir, CACHE_DIR_NAME)
+        if (!cacheDir.exists()) return 0L
+        return directorySizeBytes(cacheDir)
+    }
+
+    /**
+     * Explicitly wipes the 1-model LiteRT-LM compiled cache slot (manual user action or model switch).
+     */
+    fun clearGpuCache(context: Context): PurgeResult {
+        val cacheDir = File(context.cacheDir, CACHE_DIR_NAME)
+        if (!cacheDir.exists()) return PurgeResult(0, 0L)
+        var count = 0
+        var bytesFreed = 0L
+        cacheDir.walkBottomUp().forEach { f ->
+            if (f != cacheDir) {
+                val len = if (f.isFile) f.length() else 0L
+                if (f.delete()) {
+                    if (len > 0 || f.isFile) count++
+                    bytesFreed += len
+                }
+            }
+        }
+        return PurgeResult(count, bytesFreed)
+    }
+
+    /**
+     * Cleans legacy duplicate model copies (from old UriHelper cache fallback) and orphan temp artifacts
+     * in Downloads, WITHOUT touching the persistent 1-model `litertlm_cache` slot or `onnx/` models.
+     */
+    fun cleanupLegacyArtifacts(context: Context? = null): PurgeResult {
         var count = 0
         var bytesFreed = 0L
 
-        // 1. Purge private app cache directory
+        // 1. Delete legacy duplicate models copied into app cacheDir/models/ by older versions
         if (context != null) {
             try {
-                val privateCache = getPrivateCacheDirectory(context)
-                if (privateCache.exists()) {
-                    privateCache.listFiles()?.forEach { file ->
-                        if (file.isFile) {
-                            val size = file.length()
-                            if (file.delete()) {
+                val legacyModelsCache = File(context.cacheDir, "models")
+                if (legacyModelsCache.exists()) {
+                    legacyModelsCache.walkBottomUp().forEach { f ->
+                        if (f != legacyModelsCache) {
+                            val size = if (f.isFile) f.length() else 0L
+                            if (f.delete()) {
                                 count++
                                 bytesFreed += size
                             }
                         }
                     }
+                    legacyModelsCache.delete()
                 }
             } catch (e: Exception) {
-                ServerConsole.log(LogCategory.ENGINE, "Warning cleaning private cache: ${e.message}")
+                ServerConsole.log(LogCategory.ENGINE, "Legacy cache cleanup warning: ${e.message}")
             }
         }
 
-        // 2. Scan dedicated models directory (/sdcard/Download/llm-server/models/)
-        // In this dedicated directory, any file that is NOT a genuine .litertlm model (e.g. .bin, .tmp, .cache)
-        // is an unwanted runtime or cache artifact and MUST be purged.
+        // 2. Clean orphan runtime artifacts in /sdcard/Download/llm-server/models/ (preserve .litertlm and subdirs like onnx/)
         try {
             val modelsDir = getModelsDirectory()
             if (modelsDir.exists() && modelsDir.isDirectory) {
                 modelsDir.listFiles()?.forEach { file ->
                     val name = file.name
-                    if (file.isFile && !name.endsWith(".litertlm", ignoreCase = true)) {
+                    if (file.isFile && !name.endsWith(".litertlm", ignoreCase = true) && isOrphanArtifactName(name)) {
                         val size = file.length()
                         if (file.delete()) {
                             count++
                             bytesFreed += size
-                            ServerConsole.log(LogCategory.ENGINE, "Purged non-model artifact from models folder: $name (${size / 1024} KB)")
+                            ServerConsole.log(LogCategory.ENGINE, "Cleaned orphan artifact from models folder: $name (${size / 1024} KB)")
                         }
                     }
                 }
@@ -365,27 +429,17 @@ object ModelManager {
             ServerConsole.log(LogCategory.ENGINE, "Warning scanning models directory: ${e.message}")
         }
 
-        // 3. Scan broader Downloads folder (/sdcard/Download/)
-        // Conservative rule: only purge files that explicitly match known cache or temporary patterns
+        // 3. Clean orphan mldrift/cache files in /sdcard/Download/
         try {
             val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             if (downloadsDir.exists() && downloadsDir.isDirectory) {
                 downloadsDir.listFiles()?.forEach { file ->
                     val name = file.name
-                    if (file.isFile && !name.endsWith(".litertlm", ignoreCase = true)) {
-                        val isCacheArtifact = name.contains("_mldrift_") ||
-                                name.contains("_weight_cache") ||
-                                name.contains("_program_cache") ||
-                                name.endsWith(".cache", ignoreCase = true) ||
-                                name.startsWith("temp_") ||
-                                (name.endsWith(".bin", ignoreCase = true) && (name.contains("cache") || name.contains("weight") || name.contains("mldrift")))
-                        if (isCacheArtifact) {
-                            val size = file.length()
-                            if (file.delete()) {
-                                count++
-                                bytesFreed += size
-                                ServerConsole.log(LogCategory.ENGINE, "Purged orphan cache artifact from Downloads: $name (${size / 1024} KB)")
-                            }
+                    if (file.isFile && !name.endsWith(".litertlm", ignoreCase = true) && isOrphanArtifactName(name)) {
+                        val size = file.length()
+                        if (file.delete()) {
+                            count++
+                            bytesFreed += size
                         }
                     }
                 }
@@ -394,9 +448,25 @@ object ModelManager {
             ServerConsole.log(LogCategory.ENGINE, "Warning scanning Downloads directory: ${e.message}")
         }
 
-        val mbFreed = bytesFreed / (1024.0 * 1024.0)
-        ServerConsole.log(LogCategory.ENGINE, "Cache Purge: Removed $count files (%.2f MB freed).".format(mbFreed))
         return PurgeResult(count, bytesFreed)
+    }
+
+    private fun isOrphanArtifactName(name: String): Boolean {
+        return name.contains("_mldrift_") ||
+            name.contains("_weight_cache") ||
+            name.contains("_program_cache") ||
+            name.endsWith(".cache", ignoreCase = true) ||
+            name.endsWith(".tmp", ignoreCase = true) ||
+            name.startsWith("temp_") ||
+            (name.endsWith(".bin", ignoreCase = true) && (name.contains("cache") || name.contains("weight") || name.contains("mldrift")))
+    }
+
+    private fun directorySizeBytes(dir: File): Long {
+        var total = 0L
+        dir.walkTopDown().forEach { f ->
+            if (f.isFile) total += f.length()
+        }
+        return total
     }
 
     /**
@@ -416,53 +486,149 @@ object ModelManager {
     }
 
     /**
+     * Resolves the selectable ONNX helper models directory: /sdcard/Download/llm-server/models/onnx/
+     */
+    fun getOnnxModelsDirectory(): File {
+        val onnxDir = File(getModelsDirectory(), "onnx")
+        if (!onnxDir.exists()) {
+            try {
+                onnxDir.mkdirs()
+            } catch (e: Exception) {
+                // Ignore
+            }
+        }
+        return onnxDir
+    }
+
+    /**
      * Scans the models directory and the raw Downloads directory for files ending in ".litertlm".
-     * Returns a list of discovered files.
      */
     fun listLocalModels(): List<File> {
         val filesList = mutableListOf<File>()
-        
-        // 1. Scan /sdcard/Download/llm-server/models/
+
         val serverDir = getModelsDirectory()
         if (serverDir.exists() && serverDir.isDirectory) {
-            val files = serverDir.listFiles { _, name -> name.endsWith(".litertlm") }
-            if (files != null) {
-                filesList.addAll(files)
+            serverDir.listFiles { _, name -> name.endsWith(".litertlm", ignoreCase = true) }?.let {
+                filesList.addAll(it)
             }
         }
 
-        // 2. Scan /sdcard/Download/ as a broad fallback
         val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         if (downloadDir.exists() && downloadDir.isDirectory) {
-            val files = downloadDir.listFiles { _, name -> name.endsWith(".litertlm") }
-            if (files != null) {
-                filesList.addAll(files)
+            downloadDir.listFiles { _, name -> name.endsWith(".litertlm", ignoreCase = true) }?.let {
+                filesList.addAll(it)
             }
         }
 
-        return filesList.distinctBy { it.absolutePath }
+        return filesList.distinctBy { it.absolutePath }.sortedBy { it.name.lowercase() }
+    }
+
+    /**
+     * Scans /sdcard/Download/llm-server/models/onnx/ for selectable ONNX models (each model in its own subfolder).
+     */
+    fun listOnnxModels(): List<OnnxModelDescriptor> {
+        val onnxRoot = getOnnxModelsDirectory()
+        if (!onnxRoot.exists() || !onnxRoot.isDirectory) return emptyList()
+
+        val result = mutableListOf<OnnxModelDescriptor>()
+        onnxRoot.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name.lowercase() }?.forEach { dir ->
+            val onnxFiles = dir.listFiles { f -> f.isFile && f.name.endsWith(".onnx", ignoreCase = true) }
+                ?.sortedBy { it.name.lowercase() }
+                .orEmpty()
+            val chosenOnnx = onnxFiles.firstOrNull { !it.name.contains("decoder") } ?: onnxFiles.firstOrNull()
+            if (chosenOnnx != null) {
+                val vocabTxt = File(dir, "vocab.txt")
+                val tokenizerJson = File(dir, "tokenizer.json")
+                val tokenizerType = when {
+                    vocabTxt.exists() -> "vocab.txt"
+                    tokenizerJson.exists() -> "tokenizer.json"
+                    else -> null
+                }
+                val configFile = File(dir, "config.json")
+                val hasConfig = configFile.exists()
+                val inferredKind = inferOnnxKind(dir.name, chosenOnnx.name, configFile)
+                val totalBytes = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+                result.add(
+                    OnnxModelDescriptor(
+                        name = dir.name,
+                        dirPath = dir.absolutePath,
+                        onnxFilePath = chosenOnnx.absolutePath,
+                        sizeBytes = totalBytes,
+                        hasTokenizer = tokenizerType != null,
+                        tokenizerType = tokenizerType,
+                        hasConfig = hasConfig,
+                        inferredKind = inferredKind
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    private fun inferOnnxKind(dirName: String, onnxName: String, configFile: File): String {
+        val lower = "$dirName $onnxName".lowercase()
+        if (lower.contains("rerank") || lower.contains("ms-marco") || lower.contains("cross-encoder")) {
+            return "reranker"
+        }
+        if (lower.contains("ner") || lower.contains("pii") || lower.contains("gliner") || lower.contains("token")) {
+            return "ner"
+        }
+        if (lower.contains("embed") || lower.contains("bge") || lower.contains("e5") ||
+            lower.contains("minilm") || lower.contains("gte") || lower.contains("mpnet") || lower.contains("arctic")
+        ) {
+            return "embedding"
+        }
+        if (configFile.exists()) {
+            try {
+                val text = configFile.readText()
+                if (text.contains("SequenceClassification", ignoreCase = true)) {
+                    return "reranker"
+                }
+                if (text.contains("TokenClassification", ignoreCase = true) || text.contains("\"B-PER\"", ignoreCase = true)) {
+                    return "ner"
+                }
+                if (text.contains("FeatureExtraction", ignoreCase = true) || text.contains("SentenceTransformer", ignoreCase = true)) {
+                    return "embedding"
+                }
+            } catch (e: Exception) {
+                // Ignore
+            }
+        }
+        return "generic"
     }
 
     /**
      * Loads either the mock provider or initializes the real LiteRT-LM engine.
-     * Operates strictly on Dispatchers.IO to protect foreground/main thread responsiveness.
+     * Operates strictly on Dispatchers.IO.
      */
     suspend fun loadModel(
         modelPath: String?,
         useMock: Boolean,
-        useGpu: Boolean = false,
-        cacheDir: String? = null
+        backend: InferenceBackend = InferenceBackend.CPU,
+        cacheDir: String? = null,
+        maxNumTokens: Int = DEFAULT_MAX_NUM_TOKENS,
+        context: Context? = null
     ): Boolean = withContext(Dispatchers.IO) {
         isLoading = true
-        isGpuActive = false
+        activeBackend = InferenceBackend.CPU
         loadingError = null
         val startTime = System.currentTimeMillis()
-        ServerConsole.log(LogCategory.ENGINE, "ModelManager: Swapping model state (useMock=$useMock, path=$modelPath, useGpu=$useGpu, cacheDir=${cacheDir ?: "default"})...")
-        
+        val effectiveMaxTokens = maxNumTokens.coerceAtLeast(512)
+        val resolvedCacheDir = if (!useMock && !modelPath.isNullOrEmpty() && context != null) {
+            prepareCacheForModel(context, modelPath).absolutePath
+        } else {
+            cacheDir
+        }
+
+        ServerConsole.log(
+            LogCategory.ENGINE,
+            "ModelManager: Swapping model (useMock=$useMock, path=$modelPath, backend=$backend, maxNumTokens=$effectiveMaxTokens, cacheDir=${resolvedCacheDir ?: "default"})..."
+        )
+
         try {
-            // Unload whatever is currently active
             activeProvider.unload()
-            
+
             if (useMock) {
                 val mockProvider = MockInferenceProvider()
                 mockProvider.initialize()
@@ -470,52 +636,89 @@ object ModelManager {
                 activeModelName = "mock-model"
                 isMockMode = true
                 isModelLoaded = true
-                isGpuActive = false
-                ServerConsole.log(LogCategory.ENGINE, "ModelManager: Successfully swapped to Mock Model Mode.")
+                activeBackend = InferenceBackend.CPU
+                activeModelPath = null
+                activeModelSizeBytes = 0L
+                activeModelLoadedAt = System.currentTimeMillis()
+                activeMaxNumTokens = null
+                ServerConsole.log(LogCategory.ENGINE, "ModelManager: Switched to Mock Model Mode.")
             } else {
                 if (modelPath.isNullOrEmpty()) {
                     throw IllegalArgumentException("LiteRT-LM requires a valid model file path")
                 }
-                val realProvider = LiteRtLmInferenceProvider(modelPath, useGpu, cacheDir)
-                realProvider.initialize() // Can throw exception if file invalid
+                val modelFile = File(modelPath)
+                if (!modelFile.exists()) {
+                    throw IllegalArgumentException("Model file not found: $modelPath")
+                }
+
+                val markerDir = context?.filesDir ?: ServerConsole.logFile?.parentFile
+                val marker = markerDir?.let { File(it, LOADING_MARKER) }
+                val availMb = context?.let { getSystemMemoryInfo(it).availMemMb }
+                try {
+                    marker?.writeText(
+                        "Model: ${modelFile.name}\n" +
+                            "SizeMb: ${modelFile.length() / (1024 * 1024)}\n" +
+                            "Backend: ${backend.name}\n" +
+                            "MaxNumTokens: $effectiveMaxTokens\n" +
+                            "AvailRamMbAtLoad: ${availMb ?: "unknown"}\n" +
+                            "Started: ${Date()}"
+                    )
+                } catch (e: Exception) {
+                    // Ignore marker write error
+                }
+
+                val nativeDir = context?.applicationInfo?.nativeLibraryDir
+                val realProvider = LiteRtLmInferenceProvider(
+                    modelPath = modelPath,
+                    backend = backend,
+                    cacheDir = resolvedCacheDir,
+                    maxNumTokens = effectiveMaxTokens,
+                    nativeLibraryDir = nativeDir
+                )
+                try {
+                    realProvider.initialize()
+                } finally {
+                    marker?.delete()
+                }
+
                 activeProvider = realProvider
-                activeModelName = File(modelPath).name
+                activeModelName = modelFile.name
+                activeModelPath = modelPath
+                activeModelSizeBytes = modelFile.length()
+                activeModelLoadedAt = System.currentTimeMillis()
+                activeMaxNumTokens = effectiveMaxTokens
                 isMockMode = false
                 isModelLoaded = true
-                isGpuActive = useGpu
-                ServerConsole.log(LogCategory.ENGINE, "ModelManager: Successfully loaded and initialized real model: $activeModelName")
+                activeBackend = backend
+                ServerConsole.log(LogCategory.ENGINE, "ModelManager: Loaded $activeModelName (${backend.name}, CTX=$effectiveMaxTokens).")
             }
-            val duration = System.currentTimeMillis() - startTime
-            com.edge.llm.server.util.ServerStats.modelLoadTimeMs = duration
+            ServerStats.modelLoadTimeMs = System.currentTimeMillis() - startTime
             true
         } catch (e: Exception) {
             val errorMsg = e.message ?: e.toString()
-            val hint = if (useGpu) " (Tip: If GPU load fails, try disabling GPU and using CPU mode. Many Mali/Exynos/Adreno GPUs lack OpenCL compatibility with LiteRT-LM)" else ""
-            ServerConsole.log(LogCategory.ENGINE, "ModelManager ERROR: Swapping failed: $errorMsg$hint")
-            
-            // Persist crash details for startup diagnostics screen
-            val logDir = ServerConsole.logFile?.parentFile
+            val hint = if (backend == InferenceBackend.GPU) {
+                " (Tip: Try reducing CTX to 1K/2K or switching to CPU backend if GPU OpenCL fails or runs out of RAM.)"
+            } else ""
+            ServerConsole.log(LogCategory.ENGINE, "ModelManager ERROR: Load failed: $errorMsg$hint")
+
+            val logDir = context?.filesDir ?: ServerConsole.logFile?.parentFile
             if (logDir != null) {
                 try {
-                    val crashFile = File(logDir, "crash_log.txt")
-                    crashFile.writeText("ENGINE INITIALIZATION FAILURE - ${java.util.Date()}\nError: $errorMsg$hint")
-                } catch (ex: Exception) {}
+                    File(logDir, "crash_log.txt").writeText("ENGINE INITIALIZATION FAILURE - ${Date()}\nError: $errorMsg$hint")
+                } catch (_: Exception) {}
             }
 
             loadingError = errorMsg
             isModelLoaded = false
-            isGpuActive = false
-            
-            // Fallback to active mock to prevent service crash
+            activeBackend = InferenceBackend.CPU
+
             try {
                 val mock = MockInferenceProvider()
                 mock.initialize()
                 activeProvider = mock
                 activeModelName = "mock-model"
                 isMockMode = true
-            } catch (fallbackEx: Exception) {
-                // Secondary fail-safe
-            }
+            } catch (_: Exception) {}
             throw e
         } finally {
             isLoading = false
@@ -523,27 +726,25 @@ object ModelManager {
     }
 
     /**
-     * Unloads the active model completely, purges cache files, returns to offline state, and triggers GC.
+     * Unloads the active model cleanly. Keeps the 1-model GPU compiled cache intact for fast reloads.
      */
-    fun unloadActiveModel(context: Context? = null) {
-        ServerConsole.log(LogCategory.ENGINE, "ModelManager: Unloading model and cleaning native heap reference...")
+    fun unloadActiveModel() {
+        ServerConsole.log(LogCategory.ENGINE, "ModelManager: Unloading active LLM model (preserving 1-model GPU cache slot)...")
         try {
             activeProvider.unload()
         } catch (e: Exception) {
             ServerConsole.log(LogCategory.ENGINE, "Error unloading provider: ${e.message}")
         } finally {
-            // Revert to non-initialized mock
             activeProvider = MockInferenceProvider()
             activeModelName = "mock-model"
+            activeModelPath = null
+            activeModelSizeBytes = 0L
+            activeMaxNumTokens = null
             isMockMode = true
             isModelLoaded = false
             isLoading = false
-            isGpuActive = false
+            activeBackend = InferenceBackend.CPU
             loadingError = null
-            
-            // Clean cache files and trim memory
-            purgeCacheFiles(context)
-            trimMemoryAndCollectGarbage()
         }
     }
 }

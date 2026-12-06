@@ -1,0 +1,47 @@
+name: Web UI Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'webui/**'
+      - '.github/workflows/webui-release.yml'
+  workflow_dispatch:
+
+jobs:
+  publish-webui:
+    name: Package and Publish webui-latest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Package webui.zip and update manifest.json
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          (cd webui && zip -r ../dist/webui.zip .)
+          SHA256=$(sha256sum dist/webui.zip | awk '{print $1}')
+          python3 -c "
+          import json, pathlib
+          m = json.loads(pathlib.Path('webui/manifest.json').read_text(encoding='utf-8'))
+          m['sha256'] = '$SHA256'
+          pathlib.Path('dist/manifest.json').write_text(json.dumps(m, indent=2) + '\n', encoding='utf-8')
+          "
+          cat dist/manifest.json
+
+      - name: Publish webui-latest Pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          gh release delete webui-latest --cleanup-tag --yes || true
+          gh release create webui-latest dist/webui.zip dist/manifest.json \
+            --prerelease \
+            --target "$TARGET_SHA" \
+            --title "Web UI (latest main)" \
+            --notes "Protected Web UI bundle built from main at commit $TARGET_SHA."

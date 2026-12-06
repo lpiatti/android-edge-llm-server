@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Edge LLM Server — Control Panel</title>
+<link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+
+<div id="lockView" class="lock-screen">
+  <div class="lock-wrap">
+    <div class="lock-badge" aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+    </div>
+    <h1>Edge LLM Server</h1>
+    <p>Enter your LAN Admin PIN to manage the Android AI node.</p>
+    <label for="pinInput" class="hidden">LAN Admin PIN</label>
+    <input id="pinInput" class="pin-input" type="password" inputmode="numeric" placeholder="••••" autocomplete="off">
+    <button class="btn" style="width:100%;" onclick="verifyPin()">Unlock Control Panel</button>
+    <div id="pinErr" class="toast" style="color:var(--red);margin-top:0.65rem;" role="alert"></div>
+  </div>
+</div>
+
+<div id="appShell" class="shell hidden">
+  <div id="drawerBackdrop" class="drawer-backdrop" onclick="closeDrawer()" aria-hidden="true"></div>
+
+  <aside id="sidebar" aria-label="Sidebar">
+    <div class="brand">
+      <div>
+        <div class="brand-title">EDGE LLM SERVER</div>
+        <small id="sbVer">App — · UI —</small>
+      </div>
+      <button class="drawer-close" type="button" aria-label="Close navigation menu" onclick="closeDrawer()">✕</button>
+    </div>
+
+    <nav aria-label="Primary">
+      <div class="nav-group">Core</div>
+      <button class="nav-btn active" data-page="dashboard" aria-current="page" onclick="go('dashboard')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        <span>Overview</span>
+      </button>
+      <button class="nav-btn" data-page="llm" onclick="go('llm')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>
+        <span>LLM Engine</span>
+      </button>
+      <button class="nav-btn" data-page="chat" onclick="go('chat')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span>Chat</span>
+      </button>
+
+      <div class="nav-group">AI Services</div>
+      <button class="nav-btn" data-page="pii" onclick="go('pii')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>PII Anonymizer</span>
+      </button>
+      <button class="nav-btn" data-page="embeddings" onclick="go('embeddings')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.5 16.5l7-9M9 18h6"/></svg>
+        <span>Embeddings</span>
+      </button>
+      <button class="nav-btn" data-page="reranker" onclick="go('reranker')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h18M3 12h13M3 18h8"/></svg>
+        <span>Reranker</span>
+      </button>
+      <button class="nav-btn" data-page="tts" onclick="go('tts')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+        <span>Voice TTS</span>
+      </button>
+      <button class="nav-btn" data-page="ocr" onclick="go('ocr')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
+        <span>OCR</span>
+      </button>
+
+      <div class="nav-group">System</div>
+      <button class="nav-btn" data-page="hub" onclick="go('hub')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span>Model Hub</span>
+      </button>
+      <button class="nav-btn" data-page="diagnostics" onclick="go('diagnostics')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span>Diagnostics</span>
+      </button>
+      <button class="nav-btn" data-page="logs" onclick="go('logs')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        <span>Logs</span>
+      </button>
+      <button class="nav-btn" data-page="settings" onclick="go('settings')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>Settings &amp; Guides</span>
+      </button>
+    </nav>
+  </aside>
+
+  <div class="main-col">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="menuToggleBtn" class="menu-toggle" type="button" aria-label="Open navigation menu" aria-controls="sidebar" aria-expanded="false" onclick="toggleDrawer()">☰ Menu</button>
+        <div class="pills">
+          <span id="hdrDevice" class="pill">Device: —</span>
+          <span id="hdrLlm" class="pill err">LLM: unloaded</span>
+          <span id="hdrRam" class="pill">RAM: —</span>
+          <span id="hdrEdge" class="pill">Services: —</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="themeBtn" class="btn sec sm" type="button" onclick="toggleTheme()" aria-label="Toggle color theme">Light Mode</button>
+        <button class="btn sec sm" type="button" onclick="refreshAll()">Refresh</button>
+        <button class="btn sec sm" type="button" onclick="logoutPin()">Lock</button>
+      </div>
+    </header>
+
+    <main>
+      <!-- DASHBOARD -->
+      <section id="page-dashboard" class="page active">
+        <h1 class="page-title">Overview</h1>
+        <p class="page-sub">Live status of your Android edge AI server node. Pick a capability card below.</p>
+        <div id="hwAdviceBanner" class="notice hidden"></div>
+        <div id="globalDlBanner" class="card hidden">
+          <div class="card-head">
+            <h3 id="globalDlTitle">Active Download</h3>
+            <button id="globalDlAction" class="btn ok sm hidden" onclick="goDownloadedTarget()">Load Now &rarr;</button>
+          </div>
+          <div id="globalDlLabel" class="mono-sub">—</div>
+          <div class="bar-wrap"><div id="globalDlBar" class="bar-fill" style="width:0%"></div></div>
+        </div>
+
+        <div class="grid kpi-grid">
+          <div class="card">
+            <h3>Active LLM</h3>
+            <div id="dLlmName" class="metric">Unloaded</div>
+            <div id="dLlmMeta" class="mono-sub">Backend: — | CTX: —</div>
+          </div>
+          <div class="card">
+            <h3>Physical RAM</h3>
+            <div id="dRamVal" class="metric">—</div>
+            <div id="dRamJvm" class="mono-sub">JVM: —</div>
+            <div class="bar-wrap"><div id="dRamBar" class="bar-fill" style="width:0%"></div></div>
+          </div>
+          <div class="card">
+            <h3>Speed &amp; Queue</h3>
+            <div id="dTps" class="metric">0.0 tok/s</div>
+            <div id="dTtft" class="mono-sub">TTFT: 0 ms | Queue: 0/4</div>
+          </div>
+          <div class="card">
+            <h3>Edge Helpers</h3>
+            <div id="dPii" class="mono-sub">PII: Rules</div>
+            <div id="dEmb" class="mono-sub">Embeddings: Unloaded</div>
+            <div id="dRerank" class="mono-sub">Reranker: Unloaded | TTS/OCR: Ready</div>
+            <div id="dCache" class="mono-sub">GPU Cache: 0 MB</div>
+          </div>
+        </div>
+
+        <div class="grid">
+          <button type="button" class="card nav-card" onclick="go('llm')"><h3>LLM Engine &rarr;</h3><div class="sub">Load 1B–4B .litertlm models (CPU / GPU / NPU) and manage the 1-model cache slot.</div></button>
+          <button type="button" class="card nav-card" onclick="go('chat')"><h3>Chat Tester &rarr;</h3><div class="sub">Streaming chat tester with live TTFT &amp; decode tok/s telemetry.</div></button>
+          <button type="button" class="card nav-card" onclick="go('pii')"><h3>PII Anonymizer &rarr;</h3><div class="sub">Mask Italian CF, P.IVA, IBAN, Email, Phone &amp; optional ONNX NER entities before cloud LLMs.</div></button>
+          <button type="button" class="card nav-card" onclick="go('embeddings')"><h3>Embeddings &rarr;</h3><div class="sub">Local CPU ONNX embeddings via /v1/embeddings and Ollama /api/embed.</div></button>
+          <button type="button" class="card nav-card" onclick="go('reranker')"><h3>Reranker &rarr;</h3><div class="sub">Cross-Encoder document relevance ranking via /v1/rerank.</div></button>
+          <button type="button" class="card nav-card" onclick="go('tts')"><h3>Voice TTS &rarr;</h3><div class="sub">Offline Android speech synthesis via /v1/audio/speech (WAV).</div></button>
+          <button type="button" class="card nav-card" onclick="go('ocr')"><h3>OCR &rarr;</h3><div class="sub">On-device ML Kit text extraction from images via /v1/ocr.</div></button>
+          <button type="button" class="card nav-card" onclick="go('hub')"><h3>Model Hub &rarr;</h3><div class="sub">1-click verified Hugging Face downloads for ONNX &amp; .litertlm models.</div></button>
+          <button type="button" class="card nav-card" onclick="go('diagnostics')"><h3>Diagnostics &rarr;</h3><div class="sub">M1 prefill benchmark (500–4000 tok), M4 4/4 tool-calling self-test, and crash log.</div></button>
+        </div>
+      </section>
+
+      <!-- LLM ENGINE -->
+      <section id="page-llm" class="page">
+        <h1 class="page-title">LLM Engine (LiteRT-LM)</h1>
+        <p class="page-sub">Load local <code>.litertlm</code> models. On 6 GB devices like Galaxy S20 FE, start with 1B–2B INT4 models and <code>CTX 2K</code>.</p>
+        <div class="card">
+          <h3>Model Configuration</h3>
+          <div class="row" style="margin-bottom:0.85rem;">
+            <div class="col">
+              <label for="llmSelect">Discovered Models (<span id="modelsDirLabel">/sdcard/Download/llm-server/models/</span>)</label>
+              <select id="llmSelect"></select>
+            </div>
+            <div>
+              <label>Mode</label>
+              <div class="seg">
+                <button id="modeRealBtn" class="active" onclick="setMode(false)">REAL</button>
+                <button id="modeMockBtn" onclick="setMode(true)">MOCK</button>
+              </div>
+            </div>
+          </div>
+          <div class="row" style="margin-bottom:0.95rem;">
+            <div>
+              <label>Backend</label>
+              <div class="seg">
+                <button id="bkCpu" onclick="setBackend('CPU')">CPU</button>
+                <button id="bkGpu" class="active" onclick="setBackend('GPU')">GPU</button>
+                <button id="bkNpu" onclick="setBackend('NPU')">NPU</button>
+              </div>
+            </div>
+            <div>
+              <label>Context Window (maxNumTokens)</label>
+              <div class="seg">
+                <button id="ctx1024" onclick="setCtx(1024)">1K</button>
+                <button id="ctx2048" class="active" onclick="setCtx(2048)">2K</button>
+                <button id="ctx4096" onclick="setCtx(4096)">4K</button>
+                <button id="ctx8192" onclick="setCtx(8192)">8K</button>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <button id="loadLlmBtn" class="btn ok" onclick="loadLlm()">Load Model</button>
+            <button class="btn danger" onclick="unloadLlm()">Unload LLM</button>
+            <button class="btn sec" onclick="refreshModels()">Rescan Folder</button>
+            <span id="llmActionMsg" class="toast"></span>
+          </div>
+        </div>
+        <div class="card">
+          <h3>1-Model GPU Cache Slot</h3>
+          <p class="sub" id="cacheMeta">0 MB used — preserved across restarts for the same model, cleared automatically when switching models.</p>
+          <button class="btn sec" onclick="clearGpuCache()">Clear GPU Cache</button>
+        </div>
+      </section>
+
+      <!-- CHAT -->
+      <section id="page-chat" class="page">
+        <h1 class="page-title">Chat Tester</h1>
+        <p class="page-sub">Streams tokens directly from <code>POST /v1/chat/completions</code> via SSE.</p>
+        <div class="card">
+          <div class="row" style="margin-bottom:0.75rem;">
+            <div class="col"><label for="sysPrompt">System Prompt</label><input id="sysPrompt" value="You are a concise, helpful assistant."></div>
+            <div style="width:105px;"><label for="chatTemp">Temp</label><input id="chatTemp" type="number" step="0.1" min="0" max="2" value="0.7"></div>
+            <div style="width:120px;"><label for="chatMaxTok">Max Tokens</label><input id="chatMaxTok" type="number" min="16" max="4096" value="256"></div>
+          </div>
+          <div id="chatBox" class="chat-box"></div>
+          <div class="row">
+            <div class="col"><input id="chatInput" placeholder="Write a prompt and press Enter..." onkeydown="if(event.key==='Enter')sendChat()"></div>
+            <button id="chatSendBtn" class="btn" onclick="sendChat()">Send</button>
+            <button class="btn sec" onclick="clearChat()">Clear</button>
+          </div>
+          <div id="chatMetrics" class="toast mono-sub" style="margin-top:0.55rem;"></div>
+        </div>
+      </section>
+
+      <!-- PII ANONYMIZER -->
+      <section id="page-pii" class="page">
+        <h1 class="page-title">PII Anonymizer</h1>
+        <p class="page-sub">Reversible masking before sending text to external LLMs. Deterministic Italian rules work with zero RAM; add optional ONNX NER for names/companies.</p>
+        <div class="notice">
+          <strong>Ready out of the box:</strong> Codice Fiscale, P.IVA, IBAN, Email, Phone, Card, and IP rules run immediately. Optionally download <code>bert-base-multilingual-ner</code> from <strong>Model Hub</strong> and load it below.
+        </div>
+        <div class="card">
+          <h3>Optional ONNX NER Model</h3>
+          <div class="row">
+            <div class="col"><select id="nerSelect"></select></div>
+            <button class="btn ok" onclick="loadOnnxNer()">Load NER</button>
+            <button class="btn sec" onclick="unloadOnnxNer()">Unload</button>
+          </div>
+          <div id="nerStatus" class="mono-sub" style="margin-top:0.6rem;">Mode: rules</div>
+        </div>
+        <div class="card">
+          <h3>Interactive Round-Trip</h3>
+          <label for="piiInput">Sensitive Input</label>
+          <textarea id="piiInput" rows="3">Mario Rossi (CF RSSMRA85M01H501Z, email mario.rossi@example.it, IBAN IT60X0542811101000000123456, tel +39 347 123 4567) chiede assistenza per P.IVA IT01234567897.</textarea>
+          <div class="row" style="margin:0.75rem 0;">
+            <button class="btn" onclick="runAnonymize()">Anonymize</button>
+            <button class="btn sec" onclick="runDeanonymize()">Deanonymize Round-Trip</button>
+            <span id="piiEngineMsg" class="mono-sub"></span>
+          </div>
+          <div id="piiBadges" style="margin-bottom:0.65rem;"></div>
+          <div class="row">
+            <div class="col"><label for="piiOutput">Masked / Restored Text</label><textarea id="piiOutput" rows="4" readonly></textarea></div>
+            <div class="col"><label for="piiMapping">Mapping JSON</label><textarea id="piiMapping" rows="4" readonly></textarea></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>API Example</h3>
+            <button class="btn sec sm" type="button" onclick="copyCode('piiCurl', this)">Copy curl</button>
+          </div>
+          <div class="code-box" id="piiCurl"></div>
+        </div>
+      </section>
+
+      <!-- EMBEDDINGS -->
+      <section id="page-embeddings" class="page">
+        <h1 class="page-title">ONNX Embeddings</h1>
+        <p class="page-sub">Dedicated CPU vector embeddings independent from the LLM queue. Supports OpenAI <code>/v1/embeddings</code> and Ollama <code>/api/embed</code>.</p>
+        <div class="notice">
+          <strong>2-step setup:</strong> Download <code>all-MiniLM-L6-v2</code> (23 MB) or <code>multilingual-e5-small</code> (118 MB, Italian) from <strong>Model Hub</strong>, then load it below.
+        </div>
+        <div class="card">
+          <h3>Select &amp; Load ONNX Model</h3>
+          <div class="row">
+            <div class="col"><select id="embSelect"></select></div>
+            <button class="btn ok" onclick="loadOnnxEmb()">Load Embedding</button>
+            <button class="btn sec" onclick="unloadOnnxEmb()">Unload</button>
+          </div>
+          <div id="embStatus" class="mono-sub" style="margin-top:0.6rem;">Unloaded</div>
+        </div>
+        <div class="card">
+          <h3>Cosine Similarity Test</h3>
+          <div class="row" style="margin-bottom:0.75rem;">
+            <div class="col"><label for="embTextA">Text A</label><input id="embTextA" value="Come configurare una fattura elettronica in regime forfettario"></div>
+            <div class="col"><label for="embTextB">Text B</label><input id="embTextB" value="Regole per la fatturazione elettronica delle partite IVA forfettarie"></div>
+          </div>
+          <div class="row">
+            <button class="btn" onclick="testEmbeddings()">Compute &amp; Compare</button>
+            <span id="embResult" class="mono-sub"></span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>API Examples (OpenAI &amp; Ollama)</h3>
+            <button class="btn sec sm" type="button" onclick="copyCode('embCurl', this)">Copy curl</button>
+          </div>
+          <div class="code-box" id="embCurl"></div>
+        </div>
+      </section>
+
+      <!-- RERANKER -->
+      <section id="page-reranker" class="page">
+        <h1 class="page-title">ONNX Cross-Encoder Reranker</h1>
+        <p class="page-sub">Score and sort candidate RAG passages against a query via <code>POST /v1/rerank</code> (independent CPU ONNX Runtime).</p>
+        <div class="notice">
+          <strong>2-step setup:</strong> Download <code>ms-marco-MiniLM-L-6-v2</code> (23 MB) or <code>bge-reranker-base</code> (278 MB, multilingual) from <strong>Model Hub</strong>, then load it below.
+        </div>
+        <div class="card">
+          <h3>Select &amp; Load Reranker Model</h3>
+          <div class="row">
+            <div class="col"><select id="rerankSelect"></select></div>
+            <button class="btn ok" onclick="loadOnnxRerank()">Load Reranker</button>
+            <button class="btn sec" onclick="unloadOnnxRerank()">Unload</button>
+          </div>
+          <div id="rerankStatus" class="mono-sub" style="margin-top:0.6rem;">Unloaded</div>
+        </div>
+        <div class="card">
+          <h3>Interactive Rerank Tester</h3>
+          <label for="rerankQuery">Query</label>
+          <input id="rerankQuery" value="Come pagare il modello F24 in scadenza?" style="margin-bottom:0.75rem;">
+          <label for="rerankDocs">Candidate Documents (one per line)</label>
+          <textarea id="rerankDocs" rows="4">Il gatto dorme sul divano tutto il pomeriggio.
+La scadenza del modello F24 può essere pagata tramite home banking o sportello bancario.
+Le impostazioni Wi-Fi dello smartphone migliorano la ricezione in salotto.</textarea>
+          <div class="row" style="margin:0.75rem 0;">
+            <button class="btn" onclick="testRerank()">Rerank Documents</button>
+            <span id="rerankMeta" class="mono-sub"></span>
+          </div>
+          <div id="rerankOut" class="code-box">Load a reranker model and press "Rerank Documents".</div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>API Example</h3>
+            <button class="btn sec sm" type="button" onclick="copyCode('rerankCurl', this)">Copy curl</button>
+          </div>
+          <div class="code-box" id="rerankCurl"></div>
+        </div>
+      </section>
+
+      <!-- VOICE TTS -->
+      <section id="page-tts" class="page">
+        <h1 class="page-title">Voice TTS (Android Native)</h1>
+        <p class="page-sub">Synthesize offline WAV audio using Android's built-in <code>TextToSpeech</code> engine via <code>POST /v1/audio/speech</code>.</p>
+        <div class="card">
+          <h3>Synthesize Speech</h3>
+          <div class="row" style="margin-bottom:0.75rem;">
+            <div class="col"><label for="ttsVoiceSelect">Installed Voice</label><select id="ttsVoiceSelect"><option value="">Default system locale</option></select></div>
+            <div style="width:120px;"><label for="ttsLang">Language</label><input id="ttsLang" value="it-IT"></div>
+            <div style="width:95px;"><label for="ttsSpeed">Speed</label><input id="ttsSpeed" type="number" step="0.1" min="0.5" max="2.5" value="1.0"></div>
+            <button class="btn sec" style="align-self:flex-end;" onclick="loadTtsVoices()">Refresh Voices</button>
+          </div>
+          <label for="ttsInput">Text to Speak</label>
+          <textarea id="ttsInput" rows="3">Ciao Luigi, il server edge Android è pronto sulla rete locale.</textarea>
+          <div class="row" style="margin:0.75rem 0;">
+            <button id="ttsBtn" class="btn ok" onclick="playTts()">Synthesize &amp; Play WAV</button>
+            <span id="ttsMeta" class="mono-sub"></span>
+          </div>
+          <audio id="ttsAudio" controls style="width:100%;"></audio>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>API Example</h3>
+            <button class="btn sec sm" type="button" onclick="copyCode('ttsCurl', this)">Copy curl</button>
+          </div>
+          <div class="code-box" id="ttsCurl"></div>
+        </div>
+      </section>
+
+      <!-- OCR -->
+      <section id="page-ocr" class="page">
+        <h1 class="page-title">On-Device OCR (ML Kit)</h1>
+        <p class="page-sub">Extract text blocks and bounding boxes locally via <code>POST /v1/ocr</code> (raw image bytes or base64 JSON).</p>
+        <div class="card">
+          <h3>Image Text Extraction</h3>
+          <div class="row" style="margin-bottom:0.75rem;">
+            <div class="col"><label for="ocrFile">Select Image (PNG / JPEG / WebP)</label><input id="ocrFile" type="file" accept="image/*" onchange="previewOcrImage(this)"></div>
+            <button id="ocrBtn" class="btn ok" style="align-self:flex-end;" onclick="testOcr()">Run OCR</button>
+            <span id="ocrMeta" class="mono-sub"></span>
+          </div>
+          <img id="ocrPreview" class="ocr-preview hidden" alt="Selected image preview for OCR">
+          <label for="ocrOut">Extracted Text</label>
+          <textarea id="ocrOut" rows="7" readonly placeholder="Extracted text will appear here..."></textarea>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>API Example</h3>
+            <button class="btn sec sm" type="button" onclick="copyCode('ocrCurl', this)">Copy curl</button>
+          </div>
+          <div class="code-box" id="ocrCurl"></div>
+        </div>
+      </section>
+
+      <!-- MODEL HUB -->
+      <section id="page-hub" class="page">
+        <h1 class="page-title">Trusted Model Hub</h1>
+        <p class="page-sub">Download verified ONNX helper models and <code>.litertlm</code> LLMs directly onto the phone from Hugging Face.</p>
+        <div id="hubDlCard" class="card hidden">
+          <div class="card-head">
+            <h3>Transfer Progress</h3>
+            <button id="hubDlLoadBtn" class="btn ok sm hidden" onclick="goDownloadedTarget()">Load Downloaded Model &rarr;</button>
+          </div>
+          <div id="hubDlText" class="mono-sub">—</div>
+          <div class="bar-wrap" style="margin-bottom:0.75rem;"><div id="hubDlBar" class="bar-fill" style="width:0%"></div></div>
+          <button id="hubDlCancelBtn" class="btn danger sm" onclick="cancelDownload()">Cancel Download</button>
+        </div>
+        <div class="row" style="margin-bottom:0.9rem;">
+          <div class="seg">
+            <button id="hubAll" class="active" onclick="filterHub('all')">All</button>
+            <button id="hubEmb" onclick="filterHub('embedding')">Embeddings</button>
+            <button id="hubRerank" onclick="filterHub('reranker')">Rerankers</button>
+            <button id="hubNer" onclick="filterHub('ner')">NER / PII</button>
+            <button id="hubLlm" onclick="filterHub('llm')">LLM (.litertlm)</button>
+          </div>
+          <span id="hubHfNote" class="mono-sub"></span>
+        </div>
+        <div id="hubCatalog" class="grid"></div>
+        <details class="card">
+          <summary>Advanced: Custom Model URL (Hugging Face / GitHub HTTPS)</summary>
+          <p class="sub" style="margin:0 0 0.75rem;">Download any newer ONNX model (1 line per file URL: <code>.onnx</code>, <code>tokenizer.json</code> or <code>vocab.txt</code>, <code>config.json</code>) or a <code>.litertlm</code> file.</p>
+          <div class="row" style="margin-bottom:0.65rem;">
+            <div style="width:160px;"><label for="custKind">Type</label><select id="custKind"><option value="onnx">ONNX Helper</option><option value="llm">LLM (.litertlm)</option></select></div>
+            <div class="col"><label for="custName">Folder / Label Name</label><input id="custName" placeholder="e.g. bge-m3-small"></div>
+          </div>
+          <label for="custUrls">HTTPS File URLs (one per line)</label>
+          <textarea id="custUrls" rows="3" placeholder="https://huggingface.co/.../resolve/main/onnx/model_quantized.onnx"></textarea>
+          <button class="btn" style="margin-top:0.75rem;" onclick="downloadCustom()">Start Custom Download</button>
+        </details>
+      </section>
+
+      <!-- DIAGNOSTICS -->
+      <section id="page-diagnostics" class="page">
+        <h1 class="page-title">Diagnostics (M1 &amp; M4)</h1>
+        <p class="page-sub">Verify real device prefill latency, native tool-calling round-trips, and startup crash reports.</p>
+        <div class="card">
+          <h3>M1 — Prefill &amp; KV-Cache Warm Benchmark</h3>
+          <p class="sub" style="margin:0 0 0.75rem;">Sends ~500, ~2000, and ~4000 token streaming prompts plus a warm follow-up turn to measure real TTFT and KV-cache reuse.</p>
+          <div class="row" style="margin-bottom:0.75rem;">
+            <button id="benchBtn" class="btn" onclick="runBenchmark()">Run Benchmark</button>
+            <button class="btn sec" onclick="copyBenchmarkMd()">Copy Markdown Table</button>
+            <span id="benchStatus" class="mono-sub"></span>
+          </div>
+          <div class="table-scroll" role="region" tabindex="0" aria-label="Prefill benchmark results">
+            <table>
+              <thead><tr><th>Context</th><th>Prompt Tok</th><th>Cached Tok</th><th>TTFT (ms)</th><th>Decode tok/s</th><th>Status</th></tr></thead>
+              <tbody id="benchBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <h3>M4 — Tool Calling Self-Test (4/4)</h3>
+          <p class="sub" style="margin:0 0 0.75rem;">Tests OpenAI (non-stream + stream) and Ollama (non-stream + stream) round-trips using a client-side simulated <code>get_device_time</code> tool (60s per-step timeout).</p>
+          <div class="row" style="margin-bottom:0.75rem;">
+            <button id="toolTestBtn" class="btn" onclick="runToolSelfTest()">Run Tool Test (4/4)</button>
+            <button id="toolAbortBtn" class="btn danger hidden" onclick="abortToolTest()">Stop Test</button>
+            <span id="toolTestSummary" class="mono-sub"></span>
+          </div>
+          <div id="toolTestOut" class="code-box">Press "Run Tool Test (4/4)" with a loaded LLM (Gemma 4 E2B or Mock).</div>
+        </div>
+        <div class="card">
+          <h3>Device Crash Handler Report (crash_log.txt)</h3>
+          <div class="row" style="margin-bottom:0.65rem;">
+            <button class="btn sec" onclick="loadCrashLog()">Check Crash Log</button>
+            <span id="crashLogMeta" class="mono-sub">Startup crash diagnostics remain active on Android.</span>
+          </div>
+          <div id="crashLogOut" class="code-box hidden"></div>
+        </div>
+      </section>
+
+      <!-- LOGS -->
+      <section id="page-logs" class="page">
+        <h1 class="page-title">System Logs</h1>
+        <p class="page-sub">Live ring buffer from ServerConsole.</p>
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:0.75rem;">
+            <div class="seg">
+              <button id="logALL" class="active" onclick="setLogCat('ALL')">ALL</button>
+              <button id="logSERVER" onclick="setLogCat('SERVER')">SERVER</button>
+              <button id="logENGINE" onclick="setLogCat('ENGINE')">ENGINE</button>
+              <button id="logUI" onclick="setLogCat('UI')">UI</button>
+            </div>
+            <div class="row">
+              <button class="btn sec" onclick="loadLogs()">Refresh</button>
+              <button class="btn sec" onclick="copyCode('logBox', this)">Copy</button>
+              <button class="btn danger" onclick="clearLogs()">Clear</button>
+            </div>
+          </div>
+          <div id="logBox" class="log-box"></div>
+        </div>
+      </section>
+
+      <!-- SETTINGS & GUIDES -->
+      <section id="page-settings" class="page">
+        <h1 class="page-title">Settings &amp; Guides</h1>
+        <p class="page-sub">Hot-update Web UI from GitHub, configure security tokens, and review Galaxy S20 FE / API instructions.</p>
+        <div class="card">
+          <h3>Web UI Hot-Updater (No APK Rebuild)</h3>
+          <div id="uiVersionMeta" class="mono-sub" style="margin-bottom:0.7rem;">Checking...</div>
+          <div class="row" style="margin-bottom:0.65rem;">
+            <button class="btn sec sm" type="button" onclick="setUiChannel('dev')">Channel: Dev Latest</button>
+            <button class="btn sec sm" type="button" onclick="setUiChannel('stable')">Channel: Stable Main (webui-latest)</button>
+          </div>
+          <label for="uiBaseUrl">GitHub Release Base URL</label>
+          <div class="row" style="margin-bottom:0.75rem;">
+            <div class="col"><input id="uiBaseUrl"></div>
+            <button class="btn sec" onclick="checkUiUpdates()">Check</button>
+            <button class="btn ok" onclick="updateWebUi()">Update Web UI</button>
+            <button class="btn danger" onclick="resetWebUi()">Reset to Bootstrap</button>
+          </div>
+          <div id="uiUpdateMsg" class="toast"></div>
+        </div>
+        <div class="card">
+          <h3>Security &amp; Tokens</h3>
+          <div class="row" style="margin-bottom:0.75rem;">
+            <div class="col"><label for="newPinInput">Change LAN Admin PIN</label><input id="newPinInput" type="password" inputmode="numeric" placeholder="Min 4 chars"></div>
+            <button class="btn sec" style="align-self:flex-end;" onclick="changePin()">Save PIN</button>
+          </div>
+          <div class="row" style="margin-bottom:0.75rem;">
+            <div class="col"><label for="hfTokenInput">Hugging Face Read Token (optional, for gated models like Gemma 3)</label><input id="hfTokenInput" type="password" placeholder="hf_... (leave blank to clear)"></div>
+            <button class="btn sec" style="align-self:flex-end;" onclick="saveHfToken()">Save HF Token</button>
+          </div>
+          <div class="row">
+            <div class="col"><label for="apiKeyInput">Browser API Bearer Key (only if enabled on phone for /v1/* tests)</label><input id="apiKeyInput" type="password" placeholder="Stored only in this browser"></div>
+          </div>
+          <div id="secMsg" class="toast" style="margin-top:0.6rem;"></div>
+        </div>
+        <div class="card">
+          <h3>Galaxy S20 FE (6 GB RAM) &amp; Minimum Hardware Guide</h3>
+          <ul class="sub" style="margin:0;padding-inline-start:1.25rem;">
+            <li><strong>Battery:</strong> App Info &rarr; Battery &rarr; <em>Unrestricted</em> so Android One UI never suspends the daemon.</li>
+            <li><strong>RAM Budget:</strong> With ~2 GB free RAM on 6 GB devices, use 1B–1.5B models (<code>Qwen2.5-1.5B</code> or <code>Gemma3-1B</code>) with <code>CTX 1K–2K</code>.</li>
+            <li><strong>Exynos vs Snapdragon:</strong> If Exynos/Mali GPU init crashes (<code>loading.marker</code> alerts you on reopen), switch backend to <code>CPU</code> or dedicate the phone as an ONNX + TTS + OCR helper node.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>API Endpoints Reference</h3>
+          <div class="table-scroll" role="region" tabindex="0" aria-label="API endpoints reference">
+            <table>
+              <thead><tr><th>Endpoint</th><th>Purpose</th></tr></thead>
+              <tbody>
+                <tr><td><code>GET /v1/models</code>, <code>POST /v1/chat/completions</code></td><td>OpenAI chat + streaming + native tools</td></tr>
+                <tr><td><code>GET /api/version|tags|ps</code>, <code>POST /api/chat|generate|show</code></td><td>Ollama compatibility (Open WebUI ready)</td></tr>
+                <tr><td><code>POST /v1/embeddings</code>, <code>POST /api/embed</code></td><td>Selectable CPU ONNX vector embeddings</td></tr>
+                <tr><td><code>POST /v1/rerank</code></td><td>ONNX Cross-Encoder document reranking</td></tr>
+                <tr><td><code>GET /v1/audio/voices</code>, <code>POST /v1/audio/speech</code></td><td>Android native offline TTS (WAV)</td></tr>
+                <tr><td><code>POST /v1/ocr</code></td><td>On-device ML Kit image text extraction</td></tr>
+                <tr><td><code>POST /v1/anonymize</code>, <code>POST /v1/deanonymize</code></td><td>Reversible Italian PII + optional ONNX NER</td></tr>
+                <tr><td><code>GET /ui</code>, <code>/admin/*</code></td><td>Decoupled Web UI &amp; PIN-protected control API</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div id="toastRegion" class="toast-region" role="region" aria-label="Notifications" aria-live="polite"></div>
+
+<script src="/ui/diagnostics.js"></script>
+<script src="/ui/app.js"></script>
+</body>
+</html>
