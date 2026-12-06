@@ -297,7 +297,7 @@ object EdgeDownloader {
         }
 
         try {
-            val totalBytes = conn!!.contentLengthLong
+            val totalBytes = conn.contentLengthLong
             var downloaded = 0L
             var lastEmitMs = 0L
             val buf = ByteArray(32 * 1024)
@@ -320,7 +320,7 @@ object EdgeDownloader {
             }
             onProgress(downloaded, totalBytes)
         } finally {
-            conn?.disconnect()
+            conn.disconnect()
         }
     }
 }

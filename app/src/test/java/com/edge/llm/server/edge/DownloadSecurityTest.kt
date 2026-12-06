@@ -32,15 +32,22 @@ class DownloadSecurityTest {
     @Test
     fun `only attaches hf token to huggingface hosts`() {
         assertTrue(DownloadSecurity.shouldAttachHfToken("https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.litertlm"))
-        assertTrue(DownloadSecurity.shouldAttachHfToken("https://cdn-lfs.hf.co/something"))
+        assertTrue(DownloadSecurity.shouldAttachHfToken("https://hf.co/Xenova/all-MiniLM-L6-v2"))
+        // Presigned LFS CDNs must NOT receive the Bearer token
+        assertFalse(DownloadSecurity.shouldAttachHfToken("https://cdn-lfs.hf.co/something"))
         assertFalse(DownloadSecurity.shouldAttachHfToken("https://github.com/lpiatti/android-edge-llm-server/releases/download/dev-latest/webui.zip"))
         assertFalse(DownloadSecurity.shouldAttachHfToken("https://example.org/file.bin"))
     }
 
     @Test
-    fun `sanitizes filenames against path traversal`() {
+    fun `accepts safe filenames and trims whitespace`() {
         assertEquals("model_quantized.onnx", DownloadSecurity.sanitizeFileName("model_quantized.onnx"))
-        assertEquals("sub_dir_file.bin", DownloadSecurity.sanitizeFileName("sub/dir/file.bin"))
+        assertEquals("vocab.txt", DownloadSecurity.sanitizeFileName("  vocab.txt  "))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `rejects slashes in filename`() {
+        DownloadSecurity.sanitizeFileName("sub/dir/file.bin")
     }
 
     @Test(expected = IllegalArgumentException::class)
