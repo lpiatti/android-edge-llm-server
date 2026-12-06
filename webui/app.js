@@ -1,5 +1,6 @@
 const LS_PIN = "edge_llm_admin_pin";
 const LS_API_KEY = "edge_llm_api_key";
+const LS_THEME = "edge_llm_theme";
 
 let selectedMock = false;
 let selectedBackend = "GPU";
@@ -7,12 +8,130 @@ let selectedCtx = 2048;
 let logCategory = "ALL";
 let chatHistory = [];
 let catalogData = { onnx_models: [], llm_models: [] };
+let installedLlmNames = new Set();
+let installedOnnxNames = new Set();
 let hubFilter = "all";
 let pollTimer = null;
 let lastDownloadedTargetPage = null;
+let lastCompletedToastKey = "";
+let ocrPreviewObjectUrl = null;
 
 function getPin() { return localStorage.getItem(LS_PIN) || ""; }
 function getApiKey() { return (document.getElementById("apiKeyInput")?.value || localStorage.getItem(LS_API_KEY) || "").trim(); }
+
+// --- Theme & Responsive Drawer ---
+
+function applyTheme(theme) {
+  const clean = theme === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", clean);
+  localStorage.setItem(LS_THEME, clean);
+  const btn = document.getElementById("themeBtn");
+  if (btn) btn.textContent = clean === "light" ? "Dark Mode" : "Light Mode";
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute("data-theme") || "dark";
+  applyTheme(cur === "light" ? "dark" : "light");
+}
+
+function toggleDrawer() {
+  const sb = document.getElementById("sidebar");
+  const bd = document.getElementById("drawerBackdrop");
+  const btn = document.getElementById("menuToggleBtn");
+  const open = !sb.classList.contains("open");
+  sb.classList.toggle("open", open);
+  bd.classList.toggle("open", open);
+  if (btn) btn.setAttribute("aria-expanded", String(open));
+}
+
+function closeDrawer() {
+  const sb = document.getElementById("sidebar");
+  const bd = document.getElementById("drawerBackdrop");
+  const btn = document.getElementById("menuToggleBtn");
+  sb.classList.remove("open");
+  bd.classList.remove("open");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") closeDrawer();
+});
+
+// --- Persistent Accessible Toasts ---
+
+function showToast({ title, detail = "", kind = "info", actionLabel = "", onAction = null, autoHideMs = 9000 }) {
+  const region = document.getElementById("toastRegion");
+  if (!region) return;
+
+  const item = document.createElement("div");
+  item.className = "toast-item" + (kind === "ok" ? " ok" : (kind === "err" ? " err" : ""));
+  let timer = null;
+
+  const head = document.createElement("div");
+  head.className = "toast-item-head";
+  const titleSpan = document.createElement("span");
+  titleSpan.textContent = title;
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "btn sec sm";
+  closeBtn.textContent = "Dismiss";
+  closeBtn.onclick = () => {
+    if (timer) clearTimeout(timer);
+    item.remove();
+  };
+  head.appendChild(titleSpan);
+  head.appendChild(closeBtn);
+  item.appendChild(head);
+
+  if (detail) {
+    const body = document.createElement("div");
+    body.className = "toast-item-body";
+    body.textContent = detail;
+    item.appendChild(body);
+  }
+
+  if (actionLabel && typeof onAction === "function") {
+    const row = document.createElement("div");
+    row.className = "row";
+    const actBtn = document.createElement("button");
+    actBtn.type = "button";
+    actBtn.className = "btn ok sm";
+    actBtn.textContent = actionLabel;
+    actBtn.onclick = () => {
+      if (timer) clearTimeout(timer);
+      item.remove();
+      onAction();
+    };
+    row.appendChild(actBtn);
+    item.appendChild(row);
+  }
+
+  region.appendChild(item);
+
+  const scheduleHide = () => {
+    if (autoHideMs > 0) {
+      timer = setTimeout(() => {
+        if (!item.matches(":focus-within")) item.remove();
+      }, autoHideMs);
+    }
+  };
+  item.addEventListener("focusin", () => { if (timer) clearTimeout(timer); });
+  item.addEventListener("focusout", scheduleHide);
+  scheduleHide();
+}
+
+function copyCode(elId, btn) {
+  const txt = document.getElementById(elId)?.textContent || "";
+  if (!txt) return;
+  navigator.clipboard?.writeText(txt).catch(() => {});
+  if (btn) {
+    const prev = btn.textContent;
+    btn.textContent = "Copied ✓";
+    setTimeout(() => { btn.textContent = prev; }, 1400);
+  }
+}
+
+// --- Network Helpers ---
 
 async function adminFetch(url, opts = {}) {
   const headers = Object.assign({}, opts.headers || {}, { "X-Admin-Pin": getPin() });
@@ -39,6 +158,7 @@ async function apiFetch(url, opts = {}) {
 
 function showLock(msg = "") {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  closeDrawer();
   document.getElementById("appShell").classList.add("hidden");
   document.getElementById("lockView").classList.remove("hidden");
   document.getElementById("pinErr").textContent = msg;
@@ -83,8 +203,14 @@ function logoutPin() {
 }
 
 function go(page) {
+  closeDrawer();
   document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
-  document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.page === page));
+  document.querySelectorAll(".nav-btn").forEach(b => {
+    const active = b.dataset.page === page;
+    b.classList.toggle("active", active);
+    if (active) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
   const el = document.getElementById("page-" + page);
   if (el) el.classList.add("active");
   if (location.hash !== "#" + page) history.replaceState(null, "", "#" + page);
@@ -146,9 +272,8 @@ async function refreshStatus() {
     document.getElementById("hdrEdge").textContent =
       "Emb: " + (s.edge.embedding_loaded ? s.edge.embedding_model : "off") +
       " | Rnk: " + (s.edge.reranker_loaded ? s.edge.reranker_model : "off") +
-      " | NER: " + (s.edge.ner_loaded ? "on" : "off");
+      " | TTS/OCR";
 
-    // Dashboard cards
     const banner = document.getElementById("hwAdviceBanner");
     banner.classList.remove("hidden");
     banner.className = "notice" + (s.hardware.is_6gb_class ? " warn" : "");
@@ -166,12 +291,11 @@ async function refreshStatus() {
     document.getElementById("dTtft").textContent = `TTFT: ${s.stats.last_ttft_ms} ms | Queue: ${s.stats.queued_requests}/4 | Reqs: ${s.stats.total_requests}`;
     document.getElementById("dPii").textContent = "PII: " + s.edge.anonymizer_mode;
     document.getElementById("dEmb").textContent = "Embeddings: " + (s.edge.embedding_loaded ? `${s.edge.embedding_model} (${s.edge.embedding_dim}d)` : "Unloaded");
-    document.getElementById("dRerank").textContent = "Reranker: " + (s.edge.reranker_loaded ? s.edge.reranker_model : "Unloaded") + " | TTS/OCR: Ready";
+    document.getElementById("dRerank").textContent = "Reranker: " + (s.edge.reranker_loaded ? s.edge.reranker_model : "Unloaded") + " | TTS & OCR: Ready";
     const cacheMb = (s.ram.gpu_cache_bytes / (1024 * 1024)).toFixed(1);
     document.getElementById("dCache").textContent = "GPU Cache: " + cacheMb + " MB";
     document.getElementById("cacheMeta").textContent = `${cacheMb} MB used — preserved across restarts for the same model, cleared automatically when switching models.`;
 
-    // Edge page labels
     document.getElementById("nerStatus").textContent = s.edge.ner_loaded
       ? `Mode: ${s.edge.anonymizer_mode} (${s.edge.ner_model})`
       : `Mode: ${s.edge.anonymizer_mode}`;
@@ -184,7 +308,6 @@ async function refreshStatus() {
 
     document.getElementById("hubHfNote").textContent = s.hf_token_set ? "HF Token: configured" : "HF Token: not set (open models only)";
 
-    // Download status across Dashboard & Model Hub
     updateDownloadUi(s.download);
   } catch (_) {}
 }
@@ -224,7 +347,7 @@ function updateDownloadUi(dl) {
 
   if (dl.active || finishedOk) {
     gCard.classList.remove("hidden");
-    gTitle.textContent = finishedOk ? "Download Completed!" : "Active Download";
+    gTitle.textContent = finishedOk ? "Download Completed ✓" : "Active Download";
     gTitle.style.color = finishedOk ? "var(--green)" : "var(--muted)";
     gAction.classList.toggle("hidden", !finishedOk);
     document.getElementById("globalDlLabel").textContent = finishedOk
@@ -239,15 +362,28 @@ function updateDownloadUi(dl) {
 
   hCard.classList.remove("hidden");
   const hTxt = document.getElementById("hubDlText");
-  hTxt.textContent = finishedOk ? `COMPLETED: ${dl.label} (${mbDone} MB) — ready in target page!` : txt;
+  hTxt.textContent = finishedOk ? `COMPLETED ✓: ${dl.label} (${mbDone} MB) — ready in target page!` : txt;
   hTxt.style.color = finishedOk ? "var(--green)" : (dl.status === "failed" ? "var(--red)" : "var(--muted)");
   const hBar = document.getElementById("hubDlBar");
   hBar.style.width = dl.percent + "%";
   hBar.style.background = dl.status === "failed" ? "var(--red)" : "var(--green)";
   hCancelBtn.classList.toggle("hidden", !dl.active);
   hLoadBtn.classList.toggle("hidden", !finishedOk);
+
   if (finishedOk) {
-    refreshModels();
+    const key = `${dl.id || dl.label}:${dl.bytes_downloaded}`;
+    if (key !== lastCompletedToastKey) {
+      lastCompletedToastKey = key;
+      refreshModels();
+      showToast({
+        title: "Download Completed ✓",
+        detail: `${dl.label} (${mbDone} MB) is ready on your device.`,
+        kind: "ok",
+        actionLabel: "Load Now →",
+        onAction: goDownloadedTarget,
+        autoHideMs: 12000
+      });
+    }
   }
 }
 
@@ -256,6 +392,9 @@ async function refreshModels() {
     const res = await adminFetch("/admin/models");
     const d = await res.json();
     document.getElementById("modelsDirLabel").textContent = d.models_dir;
+
+    installedLlmNames = new Set(d.llm_models.map(m => m.name));
+    installedOnnxNames = new Set(d.onnx_models.map(m => m.name));
 
     const llmSel = document.getElementById("llmSelect");
     const prevLlm = llmSel.value;
@@ -273,6 +412,8 @@ async function refreshModels() {
     embSel.innerHTML = onnxHtml;
     nerSel.innerHTML = onnxHtml;
     if (rerankSel) rerankSel.innerHTML = onnxHtml;
+
+    renderHub();
   } catch (_) {}
 }
 
@@ -293,10 +434,12 @@ async function loadLlm() {
     if (!res.ok) throw new Error(data.error?.message || "Load failed");
     msg.style.color = "var(--green)";
     msg.textContent = `Loaded ${data.model_name} in ${(data.load_time_ms / 1000).toFixed(1)}s`;
+    showToast({ title: "LLM Loaded", detail: `${data.model_name} (${selectedBackend}, CTX ${selectedCtx})`, kind: "ok" });
     refreshStatus();
   } catch (e) {
     msg.style.color = "var(--red)";
     msg.textContent = e.message;
+    showToast({ title: "LLM Load Failed", detail: e.message, kind: "err" });
   } finally {
     btn.disabled = false;
   }
@@ -449,7 +592,9 @@ async function loadOnnxEmb() {
   if (!dir) return;
   const res = await adminFetch("/admin/onnx/embedding/load", { method: "POST", body: JSON.stringify({ dir_path: dir }) });
   const d = await res.json();
-  document.getElementById("embResult").textContent = res.ok ? `Loaded ${d.model} (dim=${d.dimension})` : (d.error?.message || "Error");
+  const okMsg = res.ok ? `Loaded ${d.model} (dim=${d.dimension})` : (d.error?.message || "Error");
+  document.getElementById("embResult").textContent = okMsg;
+  if (res.ok) showToast({ title: "Embeddings Ready", detail: okMsg, kind: "ok" });
   refreshStatus();
 }
 
@@ -481,6 +626,7 @@ async function loadOnnxRerank() {
   const res = await adminFetch("/admin/onnx/reranker/load", { method: "POST", body: JSON.stringify({ dir_path: dir }) });
   const d = await res.json();
   st.textContent = res.ok ? d.message : (d.error?.message || "Error");
+  if (res.ok) showToast({ title: "Reranker Ready", detail: d.message, kind: "ok" });
   refreshStatus();
 }
 
@@ -504,9 +650,13 @@ async function loadTtsVoices() {
     const res = await apiFetch("/v1/audio/voices");
     const d = await res.json();
     const sel = document.getElementById("ttsVoiceSelect");
-    const items = (d.voices || []).slice(0, 60);
+    const voices = (d.voices || []).slice().sort((a, b) => {
+      const aScore = (a.network_required ? 10 : 0) + (a.locale.startsWith("it") ? -2 : 0);
+      const bScore = (b.network_required ? 10 : 0) + (b.locale.startsWith("it") ? -2 : 0);
+      return aScore - bScore;
+    }).slice(0, 60);
     sel.innerHTML = `<option value="">Default system locale</option>` +
-      items.map(v => `<option value="${esc(v.name)}">${esc(v.locale)} — ${esc(v.name)}${v.network_required ? " (net)" : ""}</option>`).join("");
+      voices.map(v => `<option value="${esc(v.name)}">${esc(v.locale)} — ${esc(v.name)}${v.network_required ? " (net)" : ""}</option>`).join("");
   } catch (_) {}
 }
 
@@ -539,6 +689,23 @@ async function playTts() {
   } finally {
     btn.disabled = false;
   }
+}
+
+function previewOcrImage(inputEl) {
+  const file = inputEl.files?.[0];
+  const img = document.getElementById("ocrPreview");
+  if (!img) return;
+  if (ocrPreviewObjectUrl) {
+    URL.revokeObjectURL(ocrPreviewObjectUrl);
+    ocrPreviewObjectUrl = null;
+  }
+  if (!file) {
+    img.classList.add("hidden");
+    return;
+  }
+  ocrPreviewObjectUrl = URL.createObjectURL(file);
+  img.src = ocrPreviewObjectUrl;
+  img.classList.remove("hidden");
 }
 
 async function testOcr() {
@@ -604,33 +771,52 @@ function filterHub(f) {
   renderHub();
 }
 
+function isCatalogItemInstalled(m) {
+  if (m.group === "llm") {
+    return (m.files || []).some(f => installedLlmNames.has(f.filename));
+  }
+  return installedOnnxNames.has(m.id);
+}
+
 function renderHub() {
   const box = document.getElementById("hubCatalog");
+  if (!box) return;
   const items = [
     ...(catalogData.onnx_models || []).map(m => Object.assign({}, m, { group: "onnx" })),
     ...(catalogData.llm_models || []).map(m => Object.assign({}, m, { kind: "llm", group: "llm" }))
   ].filter(m => hubFilter === "all" || m.kind === hubFilter);
 
-  box.innerHTML = items.map((m, idx) => `
-    <div class="card">
-      <h3>${esc(m.kind.toUpperCase())} · ${esc(m.ram_class)}</h3>
-      <div style="font-weight:700;margin-bottom:6px;">${esc(m.name)}</div>
-      <div class="sub" style="margin-bottom:10px;min-height:36px;">${esc(m.description)}</div>
-      <button class="btn" onclick="startCatalogDownload('${esc(m.id)}')">${m.gated ? "Download (Needs HF Token)" : "Download"}</button>
-    </div>
-  `).join("");
+  box.innerHTML = items.map(m => {
+    const installed = isCatalogItemInstalled(m);
+    const badgeHtml = `<span class="badge">${esc(m.kind.toUpperCase())}</span><span class="badge">${esc(m.ram_class)}</span>` +
+      (installed ? `<span class="badge ok">Installed ✓</span>` : "");
+    return `
+      <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;">
+        <div>
+          <div style="margin-bottom:0.45rem;">${badgeHtml}</div>
+          <div style="font-weight:700;font-size:1.02rem;margin-bottom:0.35rem;">${esc(m.name)}</div>
+          <p class="sub" style="margin:0 0 0.9rem;">${esc(m.description)}</p>
+        </div>
+        <button class="btn ${installed ? "sec" : ""}" onclick="startCatalogDownload('${esc(m.id)}')">${installed ? "Re-download" : (m.gated ? "Download (HF Token)" : "Download")}</button>
+      </div>
+    `;
+  }).join("");
 }
 
 async function startCatalogDownload(id) {
   const all = [...(catalogData.onnx_models || []).map(m => Object.assign({}, m, { dlKind: "onnx" })), ...(catalogData.llm_models || []).map(m => Object.assign({}, m, { dlKind: "llm" }))];
   const item = all.find(x => x.id === id);
   if (!item) return;
+  lastCompletedToastKey = "";
   const res = await adminFetch("/admin/downloads/start", {
     method: "POST",
     body: JSON.stringify({ kind: item.dlKind, label: item.name, folder_name: item.id, files: item.files })
   });
   const d = await res.json();
-  if (!res.ok) { alert(d.error?.message || "Failed to start download"); return; }
+  if (!res.ok) {
+    showToast({ title: "Download Failed", detail: d.error?.message || "Failed to start download", kind: "err" });
+    return;
+  }
   refreshStatus();
 }
 
@@ -639,13 +825,17 @@ async function downloadCustom() {
   const name = document.getElementById("custName").value.trim() || "custom-model";
   const urls = document.getElementById("custUrls").value.split("\n").map(s => s.trim()).filter(Boolean);
   if (!urls.length) return;
+  lastCompletedToastKey = "";
   const files = urls.map(u => ({ url: u, filename: u.split("/").pop().split("?")[0] }));
   const res = await adminFetch("/admin/downloads/start", {
     method: "POST",
     body: JSON.stringify({ kind, label: name, folder_name: name, files })
   });
   const d = await res.json();
-  if (!res.ok) { alert(d.error?.message || "Failed to start custom download"); return; }
+  if (!res.ok) {
+    showToast({ title: "Custom Download Failed", detail: d.error?.message || "Invalid URL or params", kind: "err" });
+    return;
+  }
   refreshStatus();
 }
 
@@ -669,14 +859,21 @@ async function loadLogs() {
   } catch (_) {}
 }
 
-function copyLogs() { navigator.clipboard?.writeText(document.getElementById("logBox").textContent || ""); }
 async function clearLogs() { await adminFetch("/admin/logs/clear", { method: "POST" }); loadLogs(); }
+
+function setUiChannel(channel) {
+  const base = "https://github.com/lpiatti/android-edge-llm-server/releases/download/";
+  document.getElementById("uiBaseUrl").value = base + (channel === "stable" ? "webui-latest" : "dev-latest");
+  checkUiUpdates();
+}
 
 async function checkUiUpdates() {
   const meta = document.getElementById("uiVersionMeta");
   const r = await adminFetch("/admin/ui/info?check_remote=true");
   const d = await r.json();
-  document.getElementById("uiBaseUrl").value = d.base_url || "";
+  if (!document.getElementById("uiBaseUrl").value) {
+    document.getElementById("uiBaseUrl").value = d.base_url || "";
+  }
   const inst = d.installed ? `v${d.installed.version}` : "Bootstrap";
   const rem = d.remote ? `v${d.remote.version} (${d.remote.notes || ""})` : `Unavailable (${d.remote_error || "offline"})`;
   meta.textContent = `App: v${d.app_version} | Installed Web UI: ${inst} | Remote: ${rem}`;
@@ -717,6 +914,7 @@ async function changePin() {
   document.getElementById("newPinInput").value = "";
   msg.style.color = "var(--green)";
   msg.textContent = "PIN updated.";
+  showToast({ title: "Security Updated", detail: "LAN Admin PIN updated cleanly.", kind: "ok" });
 }
 
 async function saveHfToken() {
@@ -751,6 +949,8 @@ function updateApiSnippets() {
 function esc(s) {
   return String(s || "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c]));
 }
+
+applyTheme(localStorage.getItem(LS_THEME) || "dark");
 
 if (getPin()) {
   fetch("/admin/auth/verify", { method: "POST", headers: { "X-Admin-Pin": getPin() } })

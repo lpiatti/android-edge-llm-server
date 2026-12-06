@@ -1,79 +1,64 @@
 # Android Edge LLM Server
 
-An Android-native edge AI server focused on exposing local LLM inference through OpenAI and Ollama-compatible APIs. This application is designed to turn recycled or dedicated Android devices (running Android 10+) into lightweight, high-performance, local LAN server nodes.
+Turn an Android 10+ phone (tested target class: **Galaxy S20 FE 6 GB RAM** and up, `arm64-v8a`) into a 24/7 LAN edge AI node exposing **OpenAI- & Ollama-compatible LLM endpoints**, **CPU ONNX Embeddings & Reranker**, **Italian PII Anonymizer**, **Offline Voice TTS**, **On-Device ML Kit OCR**, and a **hot-updatable multi-page Web UI** (`webui.zip`).
 
-**Status:** `v2` in progress (PR #9): full OpenAI/Ollama compatibility, tool calling, prefix reuse. Roadmap: [docs/roadmap.md](docs/roadmap.md).
+**Status:** `v2.4.0` release candidate in [PR #10](https://github.com/lpiatti/android-edge-llm-server/pull/10) (`dev-latest` pre-release) — ready for device smoke check before merging to `main` and tagging `v1.0.0`. Roadmap: [docs/roadmap.md](docs/roadmap.md).
+
+## Feature Matrix
+
+| Capability | Endpoint(s) | Engine / Runtime |
+|---|---|---|
+| **LLM Chat & Streaming** | `POST /v1/chat/completions`, `POST /api/chat`, `/api/generate` | LiteRT-LM `0.18.1` (`.litertlm`, GPU / CPU / NPU, KV reuse, 90s timeout + native cancel) |
+| **Native Tool Calling** | OpenAI & Ollama `tools` / `tool_calls` / `role:"tool"` | LiteRT-LM (`automaticToolCalling = false`, client executes tools) |
+| **Embeddings** | `POST /v1/embeddings`, `POST /api/embed`, `/api/embeddings` | CPU ONNX Runtime `1.32.0` (`all-MiniLM-L6-v2`, `multilingual-e5-small`, `bge-small`) |
+| **Reranker** | `POST /v1/rerank` | CPU ONNX Cross-Encoder (`ms-marco-MiniLM-L-6-v2`, `bge-reranker-base`) |
+| **PII Anonymizer** | `POST /v1/anonymize`, `POST /v1/deanonymize` | Deterministic Italian rules (CF, P.IVA, IBAN, Email, Phone, Card, IP) + optional ONNX NER |
+| **Voice TTS** | `GET /v1/audio/voices`, `POST /v1/audio/speech` | Android native `TextToSpeech` (offline WAV synthesis, 0 extra RAM) |
+| **OCR** | `POST /v1/ocr` | Google ML Kit bundled Latin OCR (raw `image/*` bytes or JSON `image_base64`) |
+| **Web Control Panel** | `GET /ui`, `/admin/*` | Minimal embedded bootstrap → downloads decoupled `webui.zip` (PIN-protected, Dark/Light UI) |
+
+## Quick Start
+
+1. **Install the slim `arm64-v8a` APK** (~52 MB debug build on `dev-latest`):
+   https://github.com/lpiatti/android-edge-llm-server/releases/download/dev-latest/edge-llm-server-debug.apk
+2. Launch the app, grant Notification + Storage permissions, tap **START SERVER** (default LAN Admin PIN: `1357`).
+3. From any browser on your LAN, open `http://<ANDROID_IP>:8080/ui`, unlock with PIN `1357`, and click **Download & Install Web UI** on the bootstrap card (downloads verified `webui.zip` without reinstalling the APK).
+4. Use **Model Hub** inside the Web UI to download an embedding/reranker ONNX bundle or a `.litertlm` LLM directly from Hugging Face onto the phone.
+5. Run the automated LAN API suite from a PC (Python 3 stdlib only):
+   ```bash
+   python scripts/test_api_suite.py http://<ANDROID_IP>:8080
+   ```
+
+## Hardware & Galaxy S20 FE (6 GB RAM) Guidance
+
+* **App Battery Setting:** Set **App Info → Battery → Unrestricted** so Android One UI / Doze does not freeze background sockets.
+* **6 GB RAM Devices:** Start with `1B–1.5B` INT4/Q8 models (`Gemma 3 1B IT`, `Qwen 2.5 1.5B`) and `CTX 1K–2K`. A **1-model persistent GPU shader cache slot** (`cacheDir/litertlm_cache`) avoids multi-GB duplication and keeps restarts fast.
+* **Crash Recovery (`crash_log.txt` & `loading.marker`):** Native OOMs or GPU driver init failures during model load are automatically caught and shown on next launch (and exposed read-only in Web UI **Diagnostics → Crash Log**).
+
+## Security & Decoupled Web UI Architecture
+
+* **Protected Web UI Releases:** [.github/workflows/webui-release.yml](.github/workflows/webui-release.yml) publishes `webui-latest` **only** on `push` to `main` or `workflow_dispatch`; external PR contributors cannot push unreviewed Web UI bundles.
+* **Integrity & Zip Safety:** `WebUiManager` (`ZipInstaller`) enforces Zip Slip canonical path guards, a 20 MB cap, SHA-256 verification against `manifest.json`, and atomic swap in `filesDir/webui/`.
+* **Download Host Allowlist & HF Token Isolation:** `EdgeDownloader` restricts HTTPS downloads to trusted hosts (`huggingface.co`, `hf.co`, `github.com`, `githubusercontent.com`) and attaches optional Hugging Face Read Tokens (`hf_...`) strictly to `huggingface.co` / `hf.co` (never to presigned CDN redirects).
+* **LAN Access Controls:** `/ui` and `/admin/*` require `X-Admin-Pin` (default `1357`, changeable in UI/Android); inference endpoints `/v1/*` and `/api/*` support an optional `Authorization: Bearer <key>`.
+
+## Tested Models
+
+* **LLM:** `litert-community/gemma-4-E2B-it-litert-lm` (`2B`, GPU/CPU), `litert-community/Qwen2.5-1.5B-Instruct`, `litert-community/Gemma3-1B-IT`
+* **ONNX Embeddings / Reranker / NER:** `Xenova/all-MiniLM-L6-v2`, `Xenova/multilingual-e5-small`, `Xenova/bge-small-en-v1.5`, `Xenova/ms-marco-MiniLM-L-6-v2`, `Xenova/bge-reranker-base`, `Xenova/bert-base-multilingual-cased-ner-hrl`
 
 ## Documentation
 
 | Document | Description |
 |---|---|
 | [STATE.md](STATE.md) | Current state and next step (IT). |
-| [docs/roadmap.md](docs/roadmap.md) | Goal and milestones M0–M7 with acceptance criteria (IT). |
-| [docs/api-contract.md](docs/api-contract.md) | HTTP contract and **compatibility matrix** — what works today, what is planned. |
-| [docs/architecture.md](docs/architecture.md) | Components and boundaries (Foreground Service, queue, provider, UI). |
+| [docs/roadmap.md](docs/roadmap.md) | Goal and milestones M0–M7 + pre-v1.0 runs (IT). |
+| [docs/api-contract.md](docs/api-contract.md) | HTTP contract and **compatibility matrix**. |
+| [docs/architecture.md](docs/architecture.md) | Components and boundaries (Foreground Service, queue, provider, Edge helpers, Web UI). |
 | [docs/daemon-stability-guidelines.md](docs/daemon-stability-guidelines.md) | Wakelocks, Doze, memory (LMK), self-healing. |
 | [DECISIONI.md](DECISIONI.md) | Decision log (IT). |
 | [docs/index.md](docs/index.md) | Full documentation index. |
 | [AGENTS.md](AGENTS.md) | Operating contract for coding agents. |
-
-## Core Features
-
-*   **Decoupled Foreground Daemon:** Ktor server and LiteRT-LM runtime run inside a resilient Android Foreground Service (wake lock, Wi-Fi lock, restart on boot), independent from the UI.
-*   **OpenAI & Ollama APIs:** `/v1/chat/completions`, `/v1/models`, `/api/chat`, `/api/generate`, `/api/tags`, `/api/show`, `/api/ps`, `/api/version`, with streaming (SSE / NDJSON), `stop`, `max_tokens`, JSON mode and usage. Exact coverage: [compatibility matrix](docs/api-contract.md#0-compatibility-matrix).
-*   **Tool calling:** OpenAI `tools`/`tool_calls` and Ollama `tools`, using LiteRT-LM native function calling. The server returns the calls; your client executes them.
-*   **Prefix reuse:** a follow-up request that extends the previous conversation reuses the KV cache, so only the new turn is prefilled.
-*   **Optional API key** and **built-in tests** (benchmark, tool-call self-test) in the app.
-*   **Serialized inference:** FIFO request queue, HTTP 429 with `Retry-After` on overflow.
-*   **Direct model loading:** pick a `.litertlm` file, choose CPU or GPU backend, with RAM and SoC feasibility audit.
-*   **Retro terminal UI:** pure programmatic Kotlin (no XML, no Compose), with built-in API tester and log console.
-*   **LAN adapter binding:** listen on all interfaces, Wi-Fi only, or cellular only.
-*   **In-app crash catcher:** stack traces shown on next launch, no ADB needed.
-
-## Known Limitations (v2)
-
-*   **Text only:** image/audio parts in `messages` are rejected (400).
-*   **One model, one inference at a time:** requests are queued (HTTP 429 when the queue is full).
-*   **Not supported (501):** embeddings, legacy `/v1/completions`, Ollama model management (`pull`, `create`, `delete`, ...).
-*   **Plain HTTP:** intended for trusted LANs; set an API key in the DAEMON tab to require `Authorization: Bearer <key>`.
-*   **Device verification pending:** see the compatibility matrix for what is verified on a real device.
-
-## Tested Models
-
-This server runtime has been successfully tested on physical hardware (Android 10 & Android 14 test devices) loading and running:
-*   **Gemma 4-E2B-it** ([google/gemma-4-E2B-it](https://huggingface.co/google/gemma-4-E2B-it)) quantized in `.litertlm` format, optimized by the Hugging Face [litert-community](https://huggingface.co/litert-community) organization.
-
-## Quick API Test
-
-Once the server daemon is started, you can run raw HTTP completion tests from any device on your local network:
-
-### OpenAI Chat Completion `/v1/chat/completions`
-
-```bash
-curl http://<ANDROID_DEVICE_IP>:8080/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "gemma-4-E2B-it",
-    "messages": [
-      {"role": "user", "content": "Hello!"}
-    ],
-    "temperature": 0.7
-  }'
-```
-
-### Ollama Chat `/api/chat`
-
-```bash
-curl http://<ANDROID_DEVICE_IP>:8080/api/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "gemma-4-E2B-it",
-    "messages": [
-      {"role": "user", "content": "Why is the sky blue?"}
-    ],
-    "stream": false
-  }'
-```
 
 ## Licensing
 

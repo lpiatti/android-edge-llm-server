@@ -28,8 +28,8 @@ android {
         targetSdk = 34
         
         // Version codes for app updates
-        versionCode = 5
-        versionName = "2.3.0"
+        versionCode = 6
+        versionName = "2.4.0"
 
         // Package only 64-bit ARM native libs (shrinks APK from ~210 MB to ~55 MB)
         ndk {

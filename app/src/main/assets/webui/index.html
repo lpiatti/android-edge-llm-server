@@ -2,46 +2,53 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
 <title>Edge LLM Server — Web UI Bootstrap</title>
 <style>
-  :root { --bg:#0e1116; --card:#161b22; --bd:#2b323d; --tx:#e6edf3; --mut:#8b949e; --acc:#2f81f7; --ok:#3fb950; --err:#f85149; --mono:ui-monospace,Consolas,monospace; }
+  :root { color-scheme: dark; --bg:#0b0e14; --card:#151b28; --in:#1c2434; --bd:#2a3447; --tx:#eef2f8; --mut:#9aa7bd; --acc:#3b82f6; --ok:#22c55e; --err:#ef4444; --mono:ui-monospace,Consolas,monospace; }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--tx); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; padding:24px 16px; }
-  .box { max-width:480px; margin:36px auto; background:var(--card); border:1px solid var(--bd); border-radius:10px; padding:22px; }
-  h1 { margin:0 0 6px; font-size:18px; font-family:var(--mono); }
-  p { margin:0 0 14px; color:var(--mut); font-size:13px; line-height:1.45; }
-  label { display:block; font-size:11.5px; color:var(--mut); font-family:var(--mono); margin:10px 0 4px; }
-  input { width:100%; background:#0d1117; color:var(--tx); border:1px solid var(--bd); border-radius:6px; padding:9px 10px; font-size:13px; }
-  button { width:100%; margin-top:12px; background:var(--acc); color:#fff; border:none; border-radius:6px; padding:10px 14px; font-weight:600; font-size:13.5px; cursor:pointer; }
-  button.sec { background:#21262d; border:1px solid var(--bd); }
+  body { margin:0; background:var(--bg); color:var(--tx); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; font-size:1rem; line-height:1.5; padding:1.25rem; min-block-size:100dvh; display:grid; place-items:center; }
+  .box { width:min(100%, 31rem); background:var(--card); border:1px solid var(--bd); border-radius:14px; padding:1.5rem; box-shadow:0 12px 28px rgba(0,0,0,.45); }
+  h1 { margin:0 0 0.4rem; font-size:1.3rem; font-family:var(--mono); }
+  p { margin:0 0 0.9rem; color:var(--mut); font-size:0.95rem; }
+  label { display:block; font-size:0.82rem; color:var(--mut); font-family:var(--mono); margin:0.75rem 0 0.3rem; }
+  input { width:100%; min-block-size:44px; background:var(--in); color:var(--tx); border:1px solid var(--bd); border-radius:8px; padding:0.55rem 0.75rem; font-size:0.95rem; }
+  button { width:100%; min-block-size:44px; margin-top:0.7rem; background:var(--acc); color:#fff; border:none; border-radius:8px; padding:0.65rem 1rem; font-weight:600; font-size:0.95rem; cursor:pointer; }
+  button.sec { background:var(--in); border:1px solid var(--bd); color:var(--tx); }
+  .row { display:flex; gap:0.5rem; margin-top:0.5rem; }
+  .row button { margin-top:0; font-size:0.85rem; }
   button:disabled { opacity:.5; cursor:not-allowed; }
-  .bar { height:8px; background:#0d1117; border-radius:4px; overflow:hidden; margin-top:10px; display:none; }
+  .bar { height:9px; background:var(--in); border-radius:999px; overflow:hidden; margin-top:0.7rem; display:none; }
   .fill { height:100%; width:0%; background:var(--ok); transition:width .25s; }
-  .meta { font-family:var(--mono); font-size:12px; background:#0d1117; border:1px solid var(--bd); border-radius:6px; padding:10px; margin-bottom:10px; }
-  .msg { font-family:var(--mono); font-size:12px; margin-top:10px; min-height:18px; }
-  .hidden { display:none; }
+  .meta { font-family:var(--mono); font-size:0.85rem; background:var(--in); border:1px solid var(--bd); border-radius:8px; padding:0.75rem; margin-bottom:0.7rem; white-space:pre-line; }
+  .msg { font-family:var(--mono); font-size:0.85rem; margin-top:0.75rem; min-height:1.2rem; }
+  .hidden { display:none !important; }
 </style>
 </head>
 <body>
 
 <div id="pinBox" class="box">
   <h1>Edge LLM Server</h1>
-  <p>Minimal embedded bootstrap. Enter your LAN Admin PIN to install or update the Web UI.</p>
-  <input id="pinInput" type="password" inputmode="numeric" placeholder="••••" autocomplete="off" style="text-align:center;font-size:18px;letter-spacing:6px;">
+  <p>Minimal embedded bootstrap. Enter your LAN Admin PIN to install or update the decoupled Web UI.</p>
+  <input id="pinInput" type="password" inputmode="numeric" placeholder="••••" autocomplete="off" style="text-align:center;font-size:1.3rem;letter-spacing:0.4em;">
   <button onclick="unlock()">Unlock</button>
   <div id="pinMsg" class="msg" style="color:var(--err);"></div>
 </div>
 
 <div id="bootBox" class="box hidden">
   <h1>Web UI Setup (Bootstrap)</h1>
-  <p>The full multi-page Web UI (Dashboard, Chat, PII Anonymizer, Embeddings, Model Hub, Diagnostics) is hosted separately from the APK so it updates without reinstalling.</p>
+  <p>The full multi-page Web UI (LLM Engine, Chat, PII Anonymizer, Embeddings, Reranker, Voice TTS, OCR, Model Hub) updates independently from the APK.</p>
   <div id="infoMeta" class="meta">Checking versions...</div>
-  <label>Trusted GitHub Release Base URL</label>
+  <label for="baseUrl">Trusted GitHub Release Base URL</label>
   <input id="baseUrl" placeholder="https://github.com/lpiatti/android-edge-llm-server/releases/download/dev-latest">
+  <div class="row">
+    <button type="button" class="sec" onclick="setChannel('dev')">Dev Latest</button>
+    <button type="button" class="sec" onclick="setChannel('stable')">Stable Main</button>
+  </div>
   <button id="dlBtn" onclick="downloadWebUi()">Download &amp; Install Web UI</button>
   <div id="progBar" class="bar"><div id="progFill" class="fill"></div></div>
-  <label style="margin-top:16px;">Offline fallback: upload local <code>webui.zip</code></label>
+  <label for="zipFile" style="margin-top:1rem;">Offline fallback: upload local <code>webui.zip</code></label>
   <input id="zipFile" type="file" accept=".zip">
   <button class="sec" onclick="uploadZip()">Install Uploaded Zip</button>
   <button class="sec" onclick="lock()">Lock</button>
@@ -77,15 +84,22 @@ async function unlock() {
 }
 
 document.getElementById('pinInput').addEventListener('keydown', e => { if (e.key === 'Enter') unlock(); });
-
 function lock() { localStorage.removeItem(LS_PIN); document.getElementById('pinInput').value = ''; showPin(); }
+
+function setChannel(ch) {
+  document.getElementById('baseUrl').value =
+    'https://github.com/lpiatti/android-edge-llm-server/releases/download/' + (ch === 'stable' ? 'webui-latest' : 'dev-latest');
+  initBoot();
+}
 
 async function initBoot() {
   document.getElementById('pinBox').classList.add('hidden');
   document.getElementById('bootBox').classList.remove('hidden');
   const r = await admin('/admin/ui/info?check_remote=true');
   const d = await r.json();
-  document.getElementById('baseUrl').value = d.base_url || '';
+  if (!document.getElementById('baseUrl').value) {
+    document.getElementById('baseUrl').value = d.base_url || '';
+  }
   const rem = d.remote ? ('v' + d.remote.version + (d.remote.notes ? ' — ' + d.remote.notes : '')) : ('Unavailable (' + (d.remote_error || 'offline') + ')');
   document.getElementById('infoMeta').textContent =
     'App: v' + d.app_version + '\nInstalled UI: ' + (d.installed ? 'v' + d.installed.version : 'Bootstrap only') + '\nRemote UI: ' + rem;
@@ -101,7 +115,7 @@ async function downloadWebUi() {
   const fill = document.getElementById('progFill');
   btn.disabled = true;
   bar.style.display = 'block';
-  msg.style.color = '#e6edf3';
+  msg.style.color = '#eef2f8';
   msg.textContent = 'Starting download...';
   try {
     const r = await admin('/admin/ui/update', {
@@ -119,12 +133,12 @@ async function downloadWebUi() {
         if (!st.active) {
           clearInterval(timer);
           if (st.status === 'completed') {
-            msg.style.color = '#3fb950';
+            msg.style.color = '#22c55e';
             msg.textContent = 'Installed! Reloading...';
             setTimeout(() => location.reload(), 500);
           } else {
             btn.disabled = false;
-            msg.style.color = '#f85149';
+            msg.style.color = '#ef4444';
             msg.textContent = st.error || ('Status: ' + st.status);
           }
         }
@@ -132,7 +146,7 @@ async function downloadWebUi() {
     }, 500);
   } catch (e) {
     btn.disabled = false;
-    msg.style.color = '#f85149';
+    msg.style.color = '#ef4444';
     msg.textContent = e.message;
   }
 }
@@ -140,13 +154,13 @@ async function downloadWebUi() {
 async function uploadZip() {
   const file = document.getElementById('zipFile').files[0];
   const msg = document.getElementById('bootMsg');
-  if (!file) { msg.style.color = '#f85149'; msg.textContent = 'Select webui.zip first'; return; }
-  msg.style.color = '#e6edf3';
+  if (!file) { msg.style.color = '#ef4444'; msg.textContent = 'Select webui.zip first'; return; }
+  msg.style.color = '#eef2f8';
   msg.textContent = 'Uploading...';
   const r = await admin('/admin/ui/upload', { method: 'POST', body: await file.arrayBuffer() });
   const d = await r.json();
-  if (!r.ok) { msg.style.color = '#f85149'; msg.textContent = d.error?.message || 'Upload failed'; return; }
-  msg.style.color = '#3fb950';
+  if (!r.ok) { msg.style.color = '#ef4444'; msg.textContent = d.error?.message || 'Upload failed'; return; }
+  msg.style.color = '#22c55e';
   msg.textContent = d.message + ' Reloading...';
   setTimeout(() => location.reload(), 500);
 }
