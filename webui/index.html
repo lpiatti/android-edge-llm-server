@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Edge LLM Server — Control Panel</title>
+<link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+
+<div id="lockView" class="lock-wrap">
+  <h2>Edge LLM Server</h2>
+  <p>Enter LAN Admin PIN to unlock device control</p>
+  <input id="pinInput" type="password" inputmode="numeric" placeholder="••••" autocomplete="off" style="text-align:center;font-size:18px;letter-spacing:6px;margin-bottom:12px;">
+  <button class="btn" style="width:100%;" onclick="verifyPin()">Unlock</button>
+  <div id="pinErr" class="toast" style="color:var(--red);margin-top:8px;"></div>
+</div>
+
+<div id="appShell" class="shell hidden">
+  <aside>
+    <div class="brand">
+      EDGE LLM SERVER
+      <small id="sbVer">App — · UI —</small>
+    </div>
+    <button class="nav-btn active" data-page="dashboard" onclick="go('dashboard')">Dashboard</button>
+    <button class="nav-btn" data-page="llm" onclick="go('llm')">LLM Engine</button>
+    <button class="nav-btn" data-page="chat" onclick="go('chat')">Chat</button>
+    <button class="nav-btn" data-page="pii" onclick="go('pii')">PII Anonymizer</button>
+    <button class="nav-btn" data-page="embeddings" onclick="go('embeddings')">Embeddings</button>
+    <button class="nav-btn" data-page="hub" onclick="go('hub')">Model Hub</button>
+    <button class="nav-btn" data-page="diagnostics" onclick="go('diagnostics')">Diagnostics</button>
+    <button class="nav-btn" data-page="logs" onclick="go('logs')">Logs</button>
+    <button class="nav-btn" data-page="settings" onclick="go('settings')">Settings &amp; Guides</button>
+  </aside>
+
+  <div class="main-col">
+    <header>
+      <div class="pills">
+        <span id="hdrDevice" class="pill">Device: —</span>
+        <span id="hdrLlm" class="pill err">LLM: unloaded</span>
+        <span id="hdrRam" class="pill">RAM: —</span>
+        <span id="hdrEdge" class="pill">ONNX: —</span>
+      </div>
+      <div class="row">
+        <button class="btn sec" onclick="refreshAll()">Refresh</button>
+        <button class="btn sec" onclick="logoutPin()">Lock</button>
+      </div>
+    </header>
+
+    <main>
+      <!-- DASHBOARD -->
+      <section id="page-dashboard" class="page active">
+        <h1 class="page-title">Dashboard</h1>
+        <p class="page-sub">Overview of your Android edge AI node. Choose a workspace below.</p>
+        <div id="hwAdviceBanner" class="notice hidden"></div>
+        <div id="globalDlBanner" class="card hidden">
+          <h3>Active Download</h3>
+          <div id="globalDlLabel" class="sub">—</div>
+          <div class="bar-wrap"><div id="globalDlBar" class="bar-fill" style="width:0%"></div></div>
+        </div>
+
+        <div class="grid">
+          <div class="card">
+            <h3>Active LLM</h3>
+            <div id="dLlmName" class="metric" style="font-size:15px;">Unloaded</div>
+            <div id="dLlmMeta" class="sub">Backend: — | CTX: —</div>
+          </div>
+          <div class="card">
+            <h3>Device Physical RAM</h3>
+            <div id="dRamVal" class="metric">—</div>
+            <div id="dRamJvm" class="sub">JVM: —</div>
+            <div class="bar-wrap"><div id="dRamBar" class="bar-fill" style="width:0%"></div></div>
+          </div>
+          <div class="card">
+            <h3>Speed &amp; Queue</h3>
+            <div id="dTps" class="metric">0.0 tok/s</div>
+            <div id="dTtft" class="sub">TTFT: 0 ms | Queue: 0/4</div>
+          </div>
+          <div class="card">
+            <h3>Edge Helpers</h3>
+            <div id="dPii" class="sub">PII: Rules</div>
+            <div id="dEmb" class="sub">Embeddings: Unloaded</div>
+            <div id="dCache" class="sub">GPU Cache: 0 MB</div>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="card nav-card" onclick="go('llm')"><h3>LLM Engine &rarr;</h3><div class="sub">Load 1B–4B .litertlm models (CPU / GPU / NPU) and manage the 1-model cache slot.</div></div>
+          <div class="card nav-card" onclick="go('chat')"><h3>Chat Tester &rarr;</h3><div class="sub">Interactive streaming chat with TTFT &amp; decode tok/s telemetry.</div></div>
+          <div class="card nav-card" onclick="go('pii')"><h3>PII Anonymizer &rarr;</h3><div class="sub">Mask Italian CF, P.IVA, IBAN, Email, Phone &amp; optional ONNX NER entities before cloud LLMs.</div></div>
+          <div class="card nav-card" onclick="go('embeddings')"><h3>Embeddings &rarr;</h3><div class="sub">Run local CPU ONNX embeddings via /v1/embeddings and Ollama /api/embed.</div></div>
+          <div class="card nav-card" onclick="go('hub')"><h3>Model Hub &rarr;</h3><div class="sub">Download verified ONNX &amp; .litertlm models from Hugging Face with 1 click.</div></div>
+          <div class="card nav-card" onclick="go('diagnostics')"><h3>Diagnostics &rarr;</h3><div class="sub">Run M1 prefill benchmark (500–4000 tok) and M4 4/4 tool-calling self-test.</div></div>
+        </div>
+      </section>
+
+      <!-- LLM ENGINE -->
+      <section id="page-llm" class="page">
+        <h1 class="page-title">LLM Engine (LiteRT-LM)</h1>
+        <p class="page-sub">Load local <code>.litertlm</code> models (recommended: 1B–2B on 6 GB devices like Galaxy S20 FE, up to 4B on 8–12 GB).</p>
+        <div class="card">
+          <h3>Model Selection</h3>
+          <div class="row" style="margin-bottom:12px;">
+            <div class="col">
+              <label>Discovered Files (<span id="modelsDirLabel">/sdcard/Download/llm-server/models/</span>)</label>
+              <select id="llmSelect"></select>
+            </div>
+            <div>
+              <label>Mode</label>
+              <div class="seg">
+                <button id="modeRealBtn" class="active" onclick="setMode(false)">REAL</button>
+                <button id="modeMockBtn" onclick="setMode(true)">MOCK</button>
+              </div>
+            </div>
+          </div>
+          <div class="row" style="margin-bottom:12px;">
+            <div>
+              <label>Backend</label>
+              <div class="seg">
+                <button id="bkCpu" onclick="setBackend('CPU')">CPU</button>
+                <button id="bkGpu" class="active" onclick="setBackend('GPU')">GPU</button>
+                <button id="bkNpu" onclick="setBackend('NPU')">NPU</button>
+              </div>
+            </div>
+            <div>
+              <label>Context Window (maxNumTokens)</label>
+              <div class="seg">
+                <button id="ctx1024" onclick="setCtx(1024)">1K</button>
+                <button id="ctx2048" class="active" onclick="setCtx(2048)">2K</button>
+                <button id="ctx4096" onclick="setCtx(4096)">4K</button>
+                <button id="ctx8192" onclick="setCtx(8192)">8K</button>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <button id="loadLlmBtn" class="btn ok" onclick="loadLlm()">Load Model</button>
+            <button class="btn danger" onclick="unloadLlm()">Unload LLM</button>
+            <button class="btn sec" onclick="refreshModels()">Rescan Folder</button>
+            <span id="llmActionMsg" class="toast"></span>
+          </div>
+        </div>
+        <div class="card">
+          <h3>1-Model GPU Cache Slot</h3>
+          <p class="sub" id="cacheMeta">0 MB used — preserved across restarts for the same model, cleared automatically when switching models.</p>
+          <button class="btn sec" onclick="clearGpuCache()">Clear GPU Cache</button>
+        </div>
+      </section>
+
+      <!-- CHAT -->
+      <section id="page-chat" class="page">
+        <h1 class="page-title">Chat Tester</h1>
+        <p class="page-sub">Uses <code>POST /v1/chat/completions</code> with Server-Sent Events streaming.</p>
+        <div class="card">
+          <div class="row" style="margin-bottom:10px;">
+            <div class="col"><label>System Prompt</label><input id="sysPrompt" value="You are a concise, helpful assistant."></div>
+            <div style="width:95px;"><label>Temp</label><input id="chatTemp" type="number" step="0.1" min="0" max="2" value="0.7"></div>
+            <div style="width:110px;"><label>Max Tokens</label><input id="chatMaxTok" type="number" min="16" max="4096" value="256"></div>
+          </div>
+          <div id="chatBox" class="chat-box"></div>
+          <div class="row">
+            <input id="chatInput" placeholder="Write a prompt and press Enter..." onkeydown="if(event.key==='Enter')sendChat()">
+            <button id="chatSendBtn" class="btn" onclick="sendChat()">Send</button>
+            <button class="btn sec" onclick="clearChat()">Clear</button>
+          </div>
+          <div id="chatMetrics" class="toast sub" style="margin-top:8px;"></div>
+        </div>
+      </section>
+
+      <!-- PII ANONYMIZER -->
+      <section id="page-pii" class="page">
+        <h1 class="page-title">PII Anonymizer</h1>
+        <p class="page-sub">Reversible masking before sending text to external LLMs. Deterministic Italian rules are always ready (0 MB RAM); add an ONNX NER model for names/companies/places.</p>
+        <div class="notice">
+          <strong>How to use:</strong> 1) Deterministic rules (Codice Fiscale, P.IVA, IBAN, Email, Phone, Card, IP) work immediately with no model. 2) For people/companies, download <code>bert-base-multilingual-ner</code> from <strong>Model Hub</strong> and load it below.
+        </div>
+        <div class="card">
+          <h3>Optional ONNX NER Model</h3>
+          <div class="row">
+            <div class="col"><select id="nerSelect"></select></div>
+            <button class="btn ok" onclick="loadOnnxNer()">Load NER</button>
+            <button class="btn sec" onclick="unloadOnnxNer()">Unload</button>
+          </div>
+          <div id="nerStatus" class="sub" style="margin-top:8px;">Mode: rules</div>
+        </div>
+        <div class="card">
+          <h3>Interactive Round-Trip</h3>
+          <label>Sensitive Input</label>
+          <textarea id="piiInput" rows="3">Mario Rossi (CF RSSMRA85M01H501Z, email mario.rossi@example.it, IBAN IT60X0542811101000000123456, tel +39 347 123 4567) chiede assistenza per P.IVA IT01234567897.</textarea>
+          <div class="row" style="margin:10px 0;">
+            <button class="btn" onclick="runAnonymize()">Anonymize</button>
+            <button class="btn sec" onclick="runDeanonymize()">Deanonymize Round-Trip</button>
+            <span id="piiEngineMsg" class="sub"></span>
+          </div>
+          <div id="piiBadges" style="margin-bottom:8px;"></div>
+          <div class="row">
+            <div class="col"><label>Masked / Restored Text</label><textarea id="piiOutput" rows="4" readonly></textarea></div>
+            <div class="col"><label>Mapping JSON</label><textarea id="piiMapping" rows="4" readonly></textarea></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>API Example</h3>
+          <div class="code-box" id="piiCurl"></div>
+        </div>
+      </section>
+
+      <!-- EMBEDDINGS -->
+      <section id="page-embeddings" class="page">
+        <h1 class="page-title">ONNX Embeddings</h1>
+        <p class="page-sub">Dedicated CPU vector embeddings independent from the LLM queue. Supports OpenAI <code>/v1/embeddings</code> and Ollama <code>/api/embed</code>.</p>
+        <div class="notice">
+          <strong>Setup in 2 steps:</strong> Go to <strong>Model Hub</strong> &rarr; download <code>all-MiniLM-L6-v2</code> (23 MB) or <code>multilingual-e5-small</code> (118 MB, Italian) &rarr; select and click <strong>Load Embedding</strong> below.
+        </div>
+        <div class="card">
+          <h3>Select &amp; Load ONNX Model</h3>
+          <div class="row">
+            <div class="col"><select id="embSelect"></select></div>
+            <button class="btn ok" onclick="loadOnnxEmb()">Load Embedding</button>
+            <button class="btn sec" onclick="unloadOnnxEmb()">Unload</button>
+          </div>
+          <div id="embStatus" class="sub" style="margin-top:8px;">Unloaded</div>
+        </div>
+        <div class="card">
+          <h3>Cosine Similarity Test</h3>
+          <div class="row" style="margin-bottom:10px;">
+            <div class="col"><label>Text A</label><input id="embTextA" value="Come configurare una fattura elettronica in regime forfettario"></div>
+            <div class="col"><label>Text B</label><input id="embTextB" value="Regole per la fatturazione elettronica delle partite IVA forfettarie"></div>
+          </div>
+          <div class="row">
+            <button class="btn" onclick="testEmbeddings()">Compute &amp; Compare</button>
+            <span id="embResult" class="sub"></span>
+          </div>
+        </div>
+        <div class="card">
+          <h3>API Examples (OpenAI &amp; Ollama)</h3>
+          <div class="code-box" id="embCurl"></div>
+        </div>
+      </section>
+
+      <!-- MODEL HUB -->
+      <section id="page-hub" class="page">
+        <h1 class="page-title">Trusted Model Hub</h1>
+        <p class="page-sub">Download ONNX helper models and <code>.litertlm</code> LLMs directly onto the phone from Hugging Face.</p>
+        <div id="hubDlCard" class="card hidden">
+          <h3>Transfer Progress</h3>
+          <div id="hubDlText" class="sub">—</div>
+          <div class="bar-wrap" style="margin-bottom:10px;"><div id="hubDlBar" class="bar-fill" style="width:0%"></div></div>
+          <button class="btn danger" onclick="cancelDownload()">Cancel Download</button>
+        </div>
+        <div class="row" style="margin-bottom:12px;">
+          <div class="seg">
+            <button id="hubAll" class="active" onclick="filterHub('all')">All</button>
+            <button id="hubEmb" onclick="filterHub('embedding')">Embeddings</button>
+            <button id="hubNer" onclick="filterHub('ner')">NER / PII</button>
+            <button id="hubLlm" onclick="filterHub('llm')">LLM (.litertlm)</button>
+          </div>
+          <span id="hubHfNote" class="sub"></span>
+        </div>
+        <div id="hubCatalog" class="grid"></div>
+        <div class="card">
+          <h3>Custom Model URL (Hugging Face / GitHub HTTPS)</h3>
+          <p class="sub" style="margin-bottom:10px;">Download any newer ONNX model (1 line per file URL: <code>.onnx</code>, <code>tokenizer.json</code> or <code>vocab.txt</code>, <code>config.json</code>) or a <code>.litertlm</code> file.</p>
+          <div class="row" style="margin-bottom:8px;">
+            <div style="width:140px;"><label>Type</label><select id="custKind"><option value="onnx">ONNX Helper</option><option value="llm">LLM (.litertlm)</option></select></div>
+            <div class="col"><label>Folder / Label Name</label><input id="custName" placeholder="e.g. bge-m3-small"></div>
+          </div>
+          <label>HTTPS File URLs (one per line)</label>
+          <textarea id="custUrls" rows="3" placeholder="https://huggingface.co/.../resolve/main/onnx/model_quantized.onnx"></textarea>
+          <button class="btn" style="margin-top:10px;" onclick="downloadCustom()">Start Custom Download</button>
+        </div>
+      </section>
+
+      <!-- DIAGNOSTICS -->
+      <section id="page-diagnostics" class="page">
+        <h1 class="page-title">Diagnostics (M1 &amp; M4)</h1>
+        <p class="page-sub">Verify real device prefill latency and native tool-calling compatibility on the loaded LLM.</p>
+        <div class="card">
+          <h3>M1 — Prefill &amp; KV-Cache Warm Benchmark</h3>
+          <p class="sub" style="margin-bottom:10px;">Sends ~500, ~2000, and ~4000 token streaming prompts plus a warm follow-up turn to measure real TTFT and KV-cache reuse.</p>
+          <div class="row" style="margin-bottom:10px;">
+            <button id="benchBtn" class="btn" onclick="runBenchmark()">Run Benchmark</button>
+            <button class="btn sec" onclick="copyBenchmarkMd()">Copy Markdown Table</button>
+            <span id="benchStatus" class="sub"></span>
+          </div>
+          <table>
+            <thead><tr><th>Context</th><th>Prompt Tok</th><th>Cached Tok</th><th>TTFT (ms)</th><th>Decode tok/s</th><th>Status</th></tr></thead>
+            <tbody id="benchBody"></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h3>M4 — Tool Calling Self-Test (4/4)</h3>
+          <p class="sub" style="margin-bottom:10px;">Tests OpenAI (non-stream + stream) and Ollama (non-stream + stream) round-trips using a client-side simulated <code>get_device_time</code> tool.</p>
+          <div class="row" style="margin-bottom:10px;">
+            <button id="toolTestBtn" class="btn" onclick="runToolSelfTest()">Run Tool Test (4/4)</button>
+            <span id="toolTestSummary" class="sub"></span>
+          </div>
+          <div id="toolTestOut" class="code-box">Press "Run Tool Test (4/4)" with a loaded LLM (Gemma 4 E2B or Mock).</div>
+        </div>
+      </section>
+
+      <!-- LOGS -->
+      <section id="page-logs" class="page">
+        <h1 class="page-title">System Logs</h1>
+        <p class="page-sub">Live ring buffer from ServerConsole.</p>
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+            <div class="seg">
+              <button id="logALL" class="active" onclick="setLogCat('ALL')">ALL</button>
+              <button id="logSERVER" onclick="setLogCat('SERVER')">SERVER</button>
+              <button id="logENGINE" onclick="setLogCat('ENGINE')">ENGINE</button>
+              <button id="logUI" onclick="setLogCat('UI')">UI</button>
+            </div>
+            <div class="row">
+              <button class="btn sec" onclick="loadLogs()">Refresh</button>
+              <button class="btn sec" onclick="copyLogs()">Copy</button>
+              <button class="btn danger" onclick="clearLogs()">Clear</button>
+            </div>
+          </div>
+          <div id="logBox" class="log-box"></div>
+        </div>
+      </section>
+
+      <!-- SETTINGS & GUIDES -->
+      <section id="page-settings" class="page">
+        <h1 class="page-title">Settings &amp; Guides</h1>
+        <p class="page-sub">Hot-update Web UI from GitHub, configure security tokens, and review Galaxy S20 FE / API instructions.</p>
+        <div class="card">
+          <h3>Web UI Hot-Updater (No APK Rebuild)</h3>
+          <div id="uiVersionMeta" class="sub" style="margin-bottom:10px;">Checking...</div>
+          <label>GitHub Release Base URL</label>
+          <div class="row" style="margin-bottom:10px;">
+            <div class="col"><input id="uiBaseUrl"></div>
+            <button class="btn sec" onclick="checkUiUpdates()">Check</button>
+            <button class="btn ok" onclick="updateWebUi()">Update Web UI</button>
+            <button class="btn danger" onclick="resetWebUi()">Reset to Bootstrap</button>
+          </div>
+          <div id="uiUpdateMsg" class="toast"></div>
+        </div>
+        <div class="card">
+          <h3>Security &amp; Tokens</h3>
+          <div class="row" style="margin-bottom:10px;">
+            <div class="col"><label>Change LAN Admin PIN</label><input id="newPinInput" type="password" inputmode="numeric" placeholder="Min 4 chars"></div>
+            <button class="btn sec" style="align-self:flex-end;" onclick="changePin()">Save PIN</button>
+          </div>
+          <div class="row" style="margin-bottom:10px;">
+            <div class="col"><label>Hugging Face Read Token (optional, for gated models like Gemma 3)</label><input id="hfTokenInput" type="password" placeholder="hf_... (leave blank to clear)"></div>
+            <button class="btn sec" style="align-self:flex-end;" onclick="saveHfToken()">Save HF Token</button>
+          </div>
+          <div class="row">
+            <div class="col"><label>Browser API Bearer Key (only if enabled on phone for /v1/* tests)</label><input id="apiKeyInput" type="password" placeholder="Stored only in this browser"></div>
+          </div>
+          <div id="secMsg" class="toast" style="margin-top:8px;"></div>
+        </div>
+        <div class="card">
+          <h3>Galaxy S20 FE (6 GB RAM) &amp; Minimum Hardware Guide</h3>
+          <ul style="margin:0;padding-left:18px;font-size:13px;color:var(--muted);">
+            <li><strong>Battery:</strong> App Info &rarr; Battery &rarr; <em>Unrestricted</em> so Android One UI never suspends the daemon.</li>
+            <li><strong>RAM Budget:</strong> With ~2 GB free RAM on 6 GB devices, use 1B–1.5B models (<code>Qwen2.5-1.5B</code> or <code>Gemma3-1B</code>) with <code>CTX 1K–2K</code>.</li>
+            <li><strong>Exynos vs Snapdragon:</strong> If Exynos/Mali GPU init crashes (`loading.marker` will alert you on reopen), switch backend to <code>CPU</code> or dedicate the phone as an ONNX Embeddings + PII Anonymizer node.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>API Endpoints Reference</h3>
+          <table>
+            <thead><tr><th>Endpoint</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td><code>GET /v1/models</code>, <code>POST /v1/chat/completions</code></td><td>OpenAI chat + streaming + native tools</td></tr>
+              <tr><td><code>GET /api/version|tags|ps</code>, <code>POST /api/chat|generate|show</code></td><td>Ollama compatibility (Open WebUI ready)</td></tr>
+              <tr><td><code>POST /v1/embeddings</code>, <code>POST /api/embed</code></td><td>Selectable CPU ONNX vector embeddings</td></tr>
+              <tr><td><code>POST /v1/anonymize</code>, <code>POST /v1/deanonymize</code></td><td>Reversible Italian PII + optional ONNX NER</td></tr>
+              <tr><td><code>GET /ui</code>, <code>/admin/*</code></td><td>Decoupled Web UI &amp; PIN-protected control API</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script src="/ui/diagnostics.js"></script>
+<script src="/ui/app.js"></script>
+</body>
+</html>

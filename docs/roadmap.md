@@ -112,7 +112,7 @@ Fatto in PR #9: `[ BENCHMARK ]` e `[ TOOL CALL ]` nel tab TEST, preset `S1 RECAL
 `S2 QUEUE` → `QUEUE`; selettore `CTX` (dimensione contesto) nel tab ENGINE; API key nel tab
 DAEMON; TTFT e token in cache nella telemetria.
 
-## Fuori roadmap (vedi backlog)
+## Fuori roadmap / Giro 2 (vedi backlog)
 
-Web UI servita da Ktor, embeddings, altri motori (ONNX/GGUF), model hub, federazione
-multi-telefono, tool eseguiti sul telefono, TTS.
+- **Giro 1 completato in PR #10 (v2.2.0):** APK slim `arm64-v8a`, bootstrap Web UI minimo + `webui.zip` disaccoppiato multi-pagina (`webui-latest` protetto su `main`), Model Hub fidato, Ollama `/api/embed(dings)`, Diagnostica M1+M4 nella Web UI, profilo Galaxy S20 FE.
+- **Giro 2 (prossima iterazione dopo collaudo v2.2.0):** nuovi Edge Helpers modulari per pagina e API (Voice TTS Android / OCR parser / Reranker), altri motori (GGUF), federazione multi-telefono, tool eseguiti sul telefono.

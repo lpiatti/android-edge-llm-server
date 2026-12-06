@@ -49,6 +49,30 @@ private data class OaiEmbeddingResponse(
 )
 
 @Serializable
+private data class OllamaEmbedRequest(
+    val model: String? = null,
+    val input: JsonElement
+)
+
+@Serializable
+private data class OllamaEmbedResponse(
+    val model: String,
+    val embeddings: List<List<Float>>,
+    val total_duration: Long
+)
+
+@Serializable
+private data class OllamaLegacyEmbeddingsRequest(
+    val model: String? = null,
+    val prompt: String = ""
+)
+
+@Serializable
+private data class OllamaLegacyEmbeddingsResponse(
+    val embedding: List<Float>
+)
+
+@Serializable
 private data class AnonymizeRequest(
     val text: String,
     val mapping: Map<String, String>? = null,
@@ -76,14 +100,17 @@ private data class DeanonymizeResponse(
 
 /**
  * Installs edge helper endpoints:
- * - POST /v1/embeddings (OpenAI-compatible, backed by selectable ONNX embedding models)
- * - POST /v1/anonymize (hybrid Italian rules + optional ONNX NER)
- * - POST /v1/deanonymize (reversible placeholder restoration)
+ * - POST /v1/embeddings (OpenAI-compatible)
+ * - POST /api/embed & POST /api/embeddings (Ollama-compatible)
+ * - POST /v1/anonymize & POST /v1/deanonymize (hybrid Italian rules + optional ONNX NER)
  */
-fun Route.installEdgeServiceRoutes(authorizedCheck: suspend (ApplicationCall) -> Boolean) {
+fun Route.installEdgeServiceRoutes(
+    openAiAuthorized: suspend (ApplicationCall) -> Boolean,
+    ollamaAuthorized: suspend (ApplicationCall) -> Boolean
+) {
 
     post("/v1/embeddings") {
-        if (!authorizedCheck(call)) return@post
+        if (!openAiAuthorized(call)) return@post
         ServerStats.totalRequests++
 
         try {
@@ -99,7 +126,7 @@ fun Route.installEdgeServiceRoutes(authorizedCheck: suspend (ApplicationCall) ->
             if (!OnnxEmbeddingEngine.isLoaded) {
                 call.respond(
                     HttpStatusCode.ServiceUnavailable,
-                    OaiErrorBody(OaiError("No ONNX embedding model loaded. Load one from Web UI (/ui -> Edge Helpers).", "server_error"))
+                    OaiErrorBody(OaiError("No ONNX embedding model loaded. Download or load one from Web UI (/ui -> Embeddings).", "server_error"))
                 )
                 return@post
             }
@@ -129,8 +156,67 @@ fun Route.installEdgeServiceRoutes(authorizedCheck: suspend (ApplicationCall) ->
         }
     }
 
+    post("/api/embed") {
+        if (!ollamaAuthorized(call)) return@post
+        ServerStats.totalRequests++
+
+        try {
+            val req = call.receive<OllamaEmbedRequest>()
+            val texts = parseEmbeddingInput(req.input)
+            if (texts.isEmpty()) {
+                call.respond(HttpStatusCode.BadRequest, OllamaError("'input' must be a non-empty string or array of strings."))
+                return@post
+            }
+            if (!OnnxEmbeddingEngine.isLoaded) {
+                call.respond(HttpStatusCode.ServiceUnavailable, OllamaError("No ONNX embedding model loaded. Load one in Web UI (/ui -> Embeddings)."))
+                return@post
+            }
+
+            val start = System.currentTimeMillis()
+            val vectors = OnnxEmbeddingEngine.embed(texts)
+            val elapsedNs = (System.currentTimeMillis() - start) * 1_000_000L
+            val modelName = OnnxEmbeddingEngine.activeModelName ?: (req.model ?: "onnx-embedding")
+
+            ServerConsole.log(LogCategory.SERVER, "<-- 200 /api/embed (${texts.size} inputs, dim=${vectors.firstOrNull()?.size ?: 0})")
+            call.respond(
+                OllamaEmbedResponse(
+                    model = modelName,
+                    embeddings = vectors.map { it.toList() },
+                    total_duration = elapsedNs
+                )
+            )
+        } catch (e: Exception) {
+            ServerConsole.log(LogCategory.SERVER, "ERROR /api/embed: ${e.message}")
+            call.respond(HttpStatusCode.BadRequest, OllamaError(e.message ?: "Failed to compute embeddings"))
+        }
+    }
+
+    post("/api/embeddings") {
+        if (!ollamaAuthorized(call)) return@post
+        ServerStats.totalRequests++
+
+        try {
+            val req = call.receive<OllamaLegacyEmbeddingsRequest>()
+            if (req.prompt.isBlank()) {
+                call.respond(HttpStatusCode.BadRequest, OllamaError("'prompt' must be non-empty."))
+                return@post
+            }
+            if (!OnnxEmbeddingEngine.isLoaded) {
+                call.respond(HttpStatusCode.ServiceUnavailable, OllamaError("No ONNX embedding model loaded. Load one in Web UI (/ui -> Embeddings)."))
+                return@post
+            }
+
+            val vector = OnnxEmbeddingEngine.embed(listOf(req.prompt)).first()
+            ServerConsole.log(LogCategory.SERVER, "<-- 200 /api/embeddings (dim=${vector.size})")
+            call.respond(OllamaLegacyEmbeddingsResponse(embedding = vector.toList()))
+        } catch (e: Exception) {
+            ServerConsole.log(LogCategory.SERVER, "ERROR /api/embeddings: ${e.message}")
+            call.respond(HttpStatusCode.BadRequest, OllamaError(e.message ?: "Failed to compute embeddings"))
+        }
+    }
+
     post("/v1/anonymize") {
-        if (!authorizedCheck(call)) return@post
+        if (!openAiAuthorized(call)) return@post
         ServerStats.totalRequests++
 
         try {
@@ -164,7 +250,7 @@ fun Route.installEdgeServiceRoutes(authorizedCheck: suspend (ApplicationCall) ->
     }
 
     post("/v1/deanonymize") {
-        if (!authorizedCheck(call)) return@post
+        if (!openAiAuthorized(call)) return@post
         ServerStats.totalRequests++
 
         try {

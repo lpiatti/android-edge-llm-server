@@ -30,6 +30,7 @@ import com.edge.llm.server.api.AdminPinStore
 import com.edge.llm.server.api.ApiKeyStore
 import com.edge.llm.server.edge.OnnxEmbeddingEngine
 import com.edge.llm.server.edge.OnnxNerEngine
+import com.edge.llm.server.edge.WebUiManager
 import com.edge.llm.server.model.FeasibilityLevel
 import com.edge.llm.server.model.InferenceBackend
 import com.edge.llm.server.model.ModelManager
@@ -834,7 +835,8 @@ class MainActivity : AppCompatActivity() {
         val running = LlmServerService.isServiceRunning
         toggleServerBtn.text = if (running) "STOP SERVER" else "START SERVER"
         toggleServerBtn.setBackgroundColor(Color.parseColor(if (running) "#B91C1C" else "#15803D"))
-        webUiUrlLabel.text = "Web UI: ${currentWebUiUrl()}"
+        val uiState = WebUiManager.getInstalledManifest(this)?.let { "v${it.version}" } ?: "Bootstrap (open to download)"
+        webUiUrlLabel.text = "Web UI: ${currentWebUiUrl()} [$uiState]"
 
         val apiTag = if (ApiKeyStore.isEnabled) " · API Key: ON" else " · API Key: OFF"
         pinLabel.text = "LAN PIN: ${AdminPinStore.pin}$apiTag"

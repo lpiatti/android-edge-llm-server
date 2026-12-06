@@ -1,0 +1,138 @@
+{
+  "updated_at": "2026-12-06",
+  "onnx_models": [
+    {
+      "id": "all-MiniLM-L6-v2",
+      "kind": "embedding",
+      "name": "all-MiniLM-L6-v2 (INT8)",
+      "ram_class": "6GB OK (~23 MB)",
+      "dim": 384,
+      "gated": false,
+      "description": "Fast, lightweight English sentence embedding model. Great first test on Galaxy S20 FE or Pixel 9.",
+      "files": [
+        {
+          "url": "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/onnx/model_quantized.onnx",
+          "filename": "model_quantized.onnx"
+        },
+        {
+          "url": "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/tokenizer.json",
+          "filename": "tokenizer.json"
+        },
+        {
+          "url": "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/config.json",
+          "filename": "config.json"
+        }
+      ]
+    },
+    {
+      "id": "multilingual-e5-small",
+      "kind": "embedding",
+      "name": "multilingual-e5-small (INT8)",
+      "ram_class": "6GB OK (~118 MB)",
+      "dim": 384,
+      "gated": false,
+      "description": "Multilingual embeddings (Italian + English + 90 languages). Note: E5 works best with 'query: ' / 'passage: ' prefixes.",
+      "files": [
+        {
+          "url": "https://huggingface.co/Xenova/multilingual-e5-small/resolve/main/onnx/model_quantized.onnx",
+          "filename": "model_quantized.onnx"
+        },
+        {
+          "url": "https://huggingface.co/Xenova/multilingual-e5-small/resolve/main/tokenizer.json",
+          "filename": "tokenizer.json"
+        },
+        {
+          "url": "https://huggingface.co/Xenova/multilingual-e5-small/resolve/main/config.json",
+          "filename": "config.json"
+        }
+      ]
+    },
+    {
+      "id": "bge-small-en-v1.5",
+      "kind": "embedding",
+      "name": "BAAI/bge-small-en-v1.5 (INT8)",
+      "ram_class": "6GB OK (~33 MB)",
+      "dim": 384,
+      "gated": false,
+      "description": "High-accuracy compact English retrieval embedding model.",
+      "files": [
+        {
+          "url": "https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/main/onnx/model_quantized.onnx",
+          "filename": "model_quantized.onnx"
+        },
+        {
+          "url": "https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/main/tokenizer.json",
+          "filename": "tokenizer.json"
+        },
+        {
+          "url": "https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/main/config.json",
+          "filename": "config.json"
+        }
+      ]
+    },
+    {
+      "id": "bert-base-multilingual-ner",
+      "kind": "ner",
+      "name": "Multilingual NER (PER/ORG/LOC, INT8)",
+      "ram_class": "6GB OK (~180 MB)",
+      "dim": 0,
+      "gated": false,
+      "description": "Optional ONNX NER model to detect people, companies and places in Italian alongside deterministic CF/P.IVA/IBAN rules.",
+      "files": [
+        {
+          "url": "https://huggingface.co/Xenova/bert-base-multilingual-cased-ner-hrl/resolve/main/onnx/model_quantized.onnx",
+          "filename": "model_quantized.onnx"
+        },
+        {
+          "url": "https://huggingface.co/Xenova/bert-base-multilingual-cased-ner-hrl/resolve/main/vocab.txt",
+          "filename": "vocab.txt"
+        },
+        {
+          "url": "https://huggingface.co/Xenova/bert-base-multilingual-cased-ner-hrl/resolve/main/config.json",
+          "filename": "config.json"
+        }
+      ]
+    }
+  ],
+  "llm_models": [
+    {
+      "id": "qwen2.5-1.5b-q8",
+      "name": "Qwen 2.5 1.5B Instruct (Q8)",
+      "ram_class": "6GB S20 FE OK (~1.6 GB)",
+      "gated": false,
+      "description": "Compact 1.5B LiteRT-LM model suited for 6 GB devices like Galaxy S20 FE (CTX 1K–2K).",
+      "files": [
+        {
+          "url": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
+          "filename": "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm"
+        }
+      ]
+    },
+    {
+      "id": "gemma-4-e2b-it",
+      "name": "Gemma 4 E2B IT (.litertlm)",
+      "ram_class": "8GB OK / 6GB Tight (~2.1 GB)",
+      "gated": false,
+      "description": "Primary Gemma 4 2B model with strong tool calling and multilingual quality on GPU (CTX 2K).",
+      "files": [
+        {
+          "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+          "filename": "gemma-4-E2B-it.litertlm"
+        }
+      ]
+    },
+    {
+      "id": "gemma3-1b-it-int4",
+      "name": "Gemma 3 1B IT (INT4)",
+      "ram_class": "6GB S20 FE OK (~0.6 GB)",
+      "gated": true,
+      "description": "Ultra-light 1B model for 6 GB RAM phones. Requires accepting Google license on Hugging Face and setting an HF Read Token.",
+      "files": [
+        {
+          "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.litertlm",
+          "filename": "gemma3-1b-it-int4.litertlm"
+        }
+      ]
+    }
+  ]
+}

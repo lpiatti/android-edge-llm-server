@@ -62,17 +62,18 @@ timeout. Streaming holds the worker until completion. Unit-tested.
 Endpoints and their compatibility status: [api-contract.md](api-contract.md) §0.
 Stability rules: [daemon-stability-guidelines.md](daemon-stability-guidelines.md).
 
-### Android UI (`ui/MainActivity.kt`, `ui/UiComponents.kt`)
+### Android UI (`ui/MainActivity.kt`, `ui/UiComponents.kt`) & Decoupled Web UI (`webui/`, `edge/`)
 
-Programmatic Kotlin, no XML, no Compose, TUI/terminal style. Flow: crash report (if any)
-→ permission onboarding → main view with 4 tabs:
-- **ENGINE**: model file, CPU/GPU, load/unload, hardware and RAM audit.
-- **DAEMON**: HTTP server start/stop, bind interface, live telemetry.
-- **TEST**: quick shell, API presets, raw HTTP console (calls the server over HTTP).
-- **LOGS**: centralized console.
+Programmatic Kotlin, no XML, no Compose, minimal appliance TUI style on device:
+- Flow: crash report (`crash_log.txt`, if any) → permission onboarding → 2 tabs (`CONTROL` | `LOGS`), model picker, `CPU/GPU/NPU`, `CTX`, RAM/Hardware profile (`HardwareProfile`, including 6 GB Galaxy S20 FE hints), GPU cache clear.
+- Embedded `assets/webui/index.html` (~4 KB) acts solely as a PIN-protected bootstrap to download/upload and atomically install `webui.zip` into `filesDir/webui/` via `WebUiManager` (`ZipInstaller`, Zip Slip + SHA-256 verification).
+- Multi-page decoupled Web UI (`webui/`) provides Dashboard, LLM Engine, Chat, PII Anonymizer, Embeddings, Model Hub (`EdgeDownloader` + `catalog.json`), Diagnostics (M1 Prefill Benchmark + M4 4/4 Tool Calling Self-Test), Logs, and Settings & Guides.
 
-The ENGINE/DAEMON separation mirrors the engine/server separation in code and is kept.
-M7 reorganizes the TEST tab and splits `MainActivity.kt` (~3000 lines) per tab.
+### Edge Helpers & Downloads (`edge/`)
+
+- `OnnxEmbeddingEngine` + `WordPieceTokenizer`: CPU ONNX Runtime (`1.32.0`) serving `/v1/embeddings` and Ollama `/api/embed` + `/api/embeddings`.
+- `PiiAnonymizerEngine` + `OnnxNerEngine`: deterministic Italian PII rules + optional ONNX NER serving `/v1/anonymize` and `/v1/deanonymize`.
+- `EdgeDownloader`: HTTPS-only downloader restricted to trusted hosts (`DownloadSecurity`) with optional `hf_token` sent exclusively to Hugging Face hosts.
 
 ## Module boundaries
 

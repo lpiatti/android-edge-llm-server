@@ -47,15 +47,16 @@ Legend: ✅ verified on device · 🔬 implemented + JVM-tested, device check pe
 | — `options.temperature/top_p/top_k/num_predict/stop/seed`, `format` | 🔬 | `num_ctx` ignored: context size is set at load time (ENGINE tab, CTX). |
 | — `tools` / `message.tool_calls` / `role:"tool"` (+`tool_name`) | 🔬 | Arguments as JSON objects. |
 | `POST /api/generate` | 🔬 | `system` + `prompt`; empty prompt = load check. |
-| `pull`, `push`, `create`, `copy`, `delete`, `embed(dings)` | ⛔ | 501. |
+| `POST /api/embed`, `POST /api/embeddings` | 🔬 | Embeddings via selectable CPU ONNX model (`OnnxEmbeddingEngine`). |
+| `pull`, `push`, `create`, `copy`, `delete` | ⛔ | 501. |
 
 ### Service & Web Control endpoints
 
 | Endpoint | Status | Notes |
 |---|---|---|
-| `GET /health` | 🔬 | Always unauthenticated; reports model and `auth_required`. |
-| `GET /ui` | 🔬 | Embedded control panel HTML/JS/CSS (or `getExternalFilesDir/webui/index.html` override). |
-| `/admin/*` | 🔬 | Remote control (`/admin/status`, `/admin/models`, `/admin/model/load`, `/admin/onnx/*`, `/admin/logs`, `/admin/cache/clear`). Protected by LAN PIN (`X-Admin-Pin`, default `1357`). |
+| `GET /health` | 🔬 | Always unauthenticated; reports model, hardware profile, active Web UI version, and `auth_required`. |
+| `GET /ui` (and `/ui/*`) | 🔬 | Multi-page decoupled Web UI served from `filesDir/webui/` (`webui.zip`) or minimal embedded bootstrap `assets/webui/index.html`. |
+| `/admin/*` | 🔬 | Remote control (`/admin/status`, `/admin/models`, `/admin/model/load`, `/admin/onnx/*`, `/admin/logs`, `/admin/cache/clear`, `/admin/ui/*`, `/admin/downloads/*`, `/admin/settings/hf-token`). Protected by LAN PIN (`X-Admin-Pin`, default `1357`). |
 
 ## 1. Statelessness (fundamental)
 

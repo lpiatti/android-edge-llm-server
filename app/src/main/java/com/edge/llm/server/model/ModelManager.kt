@@ -2,6 +2,7 @@ package com.edge.llm.server.model
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.Build
 import android.os.Environment
 import com.edge.llm.server.util.LogCategory
 import com.edge.llm.server.util.ServerConsole
@@ -61,6 +62,23 @@ data class FeasibilityAudit(
     val totalRamMb: Long,
     val level: FeasibilityLevel,
     val recommendation: String
+)
+
+/**
+ * Lightweight hardware profile for device-aware RAM & backend hints (e.g., Galaxy S20 FE 6 GB).
+ */
+data class HardwareProfile(
+    val manufacturer: String,
+    val model: String,
+    val deviceCodename: String,
+    val soc: String,
+    val cpuCores: Int,
+    val primaryAbi: String,
+    val isOpenClAvailable: Boolean,
+    val totalRamGb: Double,
+    val is6GbClass: Boolean,
+    val isExynosOrMaliHint: Boolean,
+    val advice: String
 )
 
 /**
@@ -171,6 +189,65 @@ object ModelManager {
             totalMemBytes = memInfo.totalMem,
             thresholdBytes = memInfo.threshold,
             isLowMemory = memInfo.lowMemory
+        )
+    }
+
+    /**
+     * Resolves hardware characteristics and tailors practical guidance for 6 GB / Exynos devices
+     * such as Galaxy S20 FE.
+     */
+    fun getHardwareProfile(context: Context): HardwareProfile {
+        val mem = getSystemMemoryInfo(context)
+        val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                val s = Build.SOC_MODEL
+                if (!s.isNullOrBlank() && s != Build.UNKNOWN) s else Build.HARDWARE
+            } catch (_: Throwable) {
+                Build.HARDWARE
+            }
+        } else {
+            Build.HARDWARE
+        }
+        val boardAndHw = "${Build.HARDWARE} ${Build.BOARD} $soc".lowercase()
+        val isExynosOrMali = boardAndHw.contains("exynos") ||
+            boardAndHw.contains("universal9") ||
+            boardAndHw.contains("s5e") ||
+            boardAndHw.contains("mali")
+
+        val openClPaths = listOf(
+            "/vendor/lib64/libOpenCL.so",
+            "/system/vendor/lib64/libOpenCL.so",
+            "/system/lib64/libOpenCL.so"
+        )
+        val hasOpenCl = openClPaths.any { File(it).exists() }
+        val is6Gb = mem.totalMemGb <= 6.5
+
+        val advice = buildString {
+            if (is6Gb) {
+                append("6 GB RAM class: prefer 1B–1.5B INT4/Q8 models with CTX 1K–2K, or run ONNX helpers (Embeddings/NER/PII).")
+            } else {
+                append("8+ GB RAM class: 2B models run comfortably on GPU (CTX 2K–4K).")
+            }
+            if (isExynosOrMali) {
+                append(" Exynos/Mali detected: if GPU init fails, switch to CPU mode.")
+            }
+            if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) {
+                append(" Samsung tip: set Battery to Unrestricted.")
+            }
+        }
+
+        return HardwareProfile(
+            manufacturer = Build.MANUFACTURER.replaceFirstChar { it.uppercase() },
+            model = Build.MODEL,
+            deviceCodename = Build.DEVICE,
+            soc = soc,
+            cpuCores = Runtime.getRuntime().availableProcessors(),
+            primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a",
+            isOpenClAvailable = hasOpenCl,
+            totalRamGb = mem.totalMemGb,
+            is6GbClass = is6Gb,
+            isExynosOrMaliHint = isExynosOrMali,
+            advice = advice
         )
     }
 

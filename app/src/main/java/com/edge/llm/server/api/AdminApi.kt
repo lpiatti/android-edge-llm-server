@@ -1,8 +1,14 @@
 package com.edge.llm.server.api
 
 import android.content.Context
+import com.edge.llm.server.edge.DownloadFileSpec
+import com.edge.llm.server.edge.DownloadSecurity
+import com.edge.llm.server.edge.DownloadSnapshot
+import com.edge.llm.server.edge.EdgeDownloader
 import com.edge.llm.server.edge.OnnxEmbeddingEngine
 import com.edge.llm.server.edge.OnnxNerEngine
+import com.edge.llm.server.edge.WebUiManager
+import com.edge.llm.server.edge.WebUiManifest
 import com.edge.llm.server.model.InferenceBackend
 import com.edge.llm.server.model.ModelManager
 import com.edge.llm.server.model.RequestQueue
@@ -18,6 +24,8 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.File
 
@@ -50,6 +58,18 @@ private data class AdminRamStatus(
 )
 
 @Serializable
+private data class AdminHardwareStatus(
+    val manufacturer: String,
+    val model: String,
+    val soc: String,
+    val cpu_cores: Int,
+    val opencl_available: Boolean,
+    val is_6gb_class: Boolean,
+    val is_exynos_or_mali_hint: Boolean,
+    val advice: String
+)
+
+@Serializable
 private data class AdminStatsStatus(
     val total_requests: Int,
     val queued_requests: Int,
@@ -72,15 +92,26 @@ private data class AdminEdgeStatus(
 )
 
 @Serializable
+private data class AdminWebUiSummary(
+    val is_bootstrap: Boolean,
+    val installed_version: String?,
+    val base_url: String
+)
+
+@Serializable
 private data class AdminStatusResponse(
     val app_version: String,
     val uptime_seconds: Long,
     val bind_host: String,
     val api_key_enabled: Boolean,
+    val hf_token_set: Boolean,
     val llm: AdminLlmStatus,
     val ram: AdminRamStatus,
+    val hardware: AdminHardwareStatus,
     val stats: AdminStatsStatus,
-    val edge: AdminEdgeStatus
+    val edge: AdminEdgeStatus,
+    val webui: AdminWebUiSummary,
+    val download: DownloadSnapshot
 )
 
 @Serializable
@@ -143,14 +174,10 @@ private data class AdminLogItem(
 )
 
 @Serializable
-private data class AdminLogsResponse(
-    val entries: List<AdminLogItem>
-)
+private data class AdminLogsResponse(val entries: List<AdminLogItem>)
 
 @Serializable
-private data class AdminOnnxLoadRequest(
-    val dir_path: String
-)
+private data class AdminOnnxLoadRequest(val dir_path: String)
 
 @Serializable
 private data class AdminOnnxEmbeddingLoadResponse(
@@ -160,8 +187,30 @@ private data class AdminOnnxEmbeddingLoadResponse(
 )
 
 @Serializable
-private data class AdminPinChangeRequest(
-    val new_pin: String
+private data class AdminPinChangeRequest(val new_pin: String)
+
+@Serializable
+private data class AdminHfTokenRequest(val token: String? = null)
+
+@Serializable
+private data class AdminUiInfoResponse(
+    val app_version: String,
+    val is_bootstrap: Boolean,
+    val installed: WebUiManifest?,
+    val base_url: String,
+    val remote: WebUiManifest? = null,
+    val remote_error: String? = null
+)
+
+@Serializable
+private data class AdminUiUpdateRequest(val base_url: String? = null)
+
+@Serializable
+private data class AdminDownloadStartRequest(
+    val kind: String, // "llm" | "onnx"
+    val label: String,
+    val folder_name: String? = null,
+    val files: List<DownloadFileSpec>
 )
 
 fun Route.installAdminRoutes(
@@ -178,10 +227,14 @@ fun Route.installAdminRoutes(
     get("/admin/status") {
         if (!requireAdminPin(call)) return@get
         val mem = ModelManager.getSystemMemoryInfo(context)
+        val hw = ModelManager.getHardwareProfile(context)
         val rt = Runtime.getRuntime()
         val jvmUsedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024)
         val jvmMaxMb = rt.maxMemory() / (1024 * 1024)
         val queue = queueProvider()
+        val prefs = context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE)
+        val hfSet = !prefs.getString("hf_token", null).isNullOrBlank()
+        val installedManifest = WebUiManager.getInstalledManifest(context)
 
         call.respond(
             AdminStatusResponse(
@@ -189,6 +242,7 @@ fun Route.installAdminRoutes(
                 uptime_seconds = (System.currentTimeMillis() - startTimeMs) / 1000L,
                 bind_host = LlmServerService.activeBindHost,
                 api_key_enabled = ApiKeyStore.isEnabled,
+                hf_token_set = hfSet,
                 llm = AdminLlmStatus(
                     loaded = ModelManager.isModelLoaded,
                     loading = ModelManager.isLoading,
@@ -210,6 +264,16 @@ fun Route.installAdminRoutes(
                     jvm_max_mb = jvmMaxMb,
                     gpu_cache_bytes = ModelManager.getGpuCacheSizeBytes(context)
                 ),
+                hardware = AdminHardwareStatus(
+                    manufacturer = hw.manufacturer,
+                    model = hw.model,
+                    soc = hw.soc,
+                    cpu_cores = hw.cpuCores,
+                    opencl_available = hw.isOpenClAvailable,
+                    is_6gb_class = hw.is6GbClass,
+                    is_exynos_or_mali_hint = hw.isExynosOrMaliHint,
+                    advice = hw.advice
+                ),
                 stats = AdminStatsStatus(
                     total_requests = ServerStats.totalRequests,
                     queued_requests = queue?.queuedRequestsCount ?: ServerStats.queuedRequests,
@@ -227,7 +291,13 @@ fun Route.installAdminRoutes(
                     ner_model = OnnxNerEngine.activeModelName,
                     ner_error = OnnxNerEngine.lastError,
                     anonymizer_mode = if (OnnxNerEngine.isLoaded) "hybrid (rules + onnx-ner)" else "rules (deterministic)"
-                )
+                ),
+                webui = AdminWebUiSummary(
+                    is_bootstrap = installedManifest == null,
+                    installed_version = installedManifest?.version,
+                    base_url = WebUiManager.getBaseUrl(context)
+                ),
+                download = EdgeDownloader.snapshot()
             )
         )
     }
@@ -235,24 +305,10 @@ fun Route.installAdminRoutes(
     get("/admin/models") {
         if (!requireAdminPin(call)) return@get
         val llms = ModelManager.listLocalModels().map { f ->
-            AdminLlmModelItem(
-                name = f.name,
-                path = f.absolutePath,
-                size_bytes = f.length(),
-                size_mb = f.length() / (1024 * 1024)
-            )
+            AdminLlmModelItem(f.name, f.absolutePath, f.length(), f.length() / (1024 * 1024))
         }
         val onnx = ModelManager.listOnnxModels().map { d ->
-            AdminOnnxModelItem(
-                name = d.name,
-                dir_path = d.dirPath,
-                onnx_file_path = d.onnxFilePath,
-                size_bytes = d.sizeBytes,
-                has_tokenizer = d.hasTokenizer,
-                tokenizer_type = d.tokenizerType,
-                has_config = d.hasConfig,
-                inferred_kind = d.inferredKind
-            )
+            AdminOnnxModelItem(d.name, d.dirPath, d.onnxFilePath, d.sizeBytes, d.hasTokenizer, d.tokenizerType, d.hasConfig, d.inferredKind)
         }
         call.respond(
             AdminModelsResponse(
@@ -283,8 +339,7 @@ fun Route.installAdminRoutes(
             }
             val maxTokens = req.max_num_tokens.coerceIn(512, 32768)
 
-            val prefs = context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE)
-            prefs.edit().apply {
+            context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE).edit().apply {
                 putBoolean("is_mock_engine", req.use_mock)
                 putString("selected_backend", backend.name)
                 putBoolean("is_gpu_backend", backend == InferenceBackend.GPU)
@@ -363,31 +418,17 @@ fun Route.installAdminRoutes(
             val req = call.receive<AdminOnnxLoadRequest>()
             OnnxEmbeddingEngine.load(File(req.dir_path))
             context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE)
-                .edit()
-                .putString("onnx_embedding_dir", req.dir_path)
-                .apply()
-            call.respond(
-                AdminOnnxEmbeddingLoadResponse(
-                    ok = true,
-                    model = OnnxEmbeddingEngine.activeModelName,
-                    dimension = OnnxEmbeddingEngine.embeddingDimension
-                )
-            )
+                .edit().putString("onnx_embedding_dir", req.dir_path).apply()
+            call.respond(AdminOnnxEmbeddingLoadResponse(true, OnnxEmbeddingEngine.activeModelName, OnnxEmbeddingEngine.embeddingDimension))
         } catch (e: Exception) {
-            call.respond(
-                HttpStatusCode.BadRequest,
-                OaiErrorBody(OaiError(e.message ?: "Failed to load ONNX embedding model", "invalid_request_error"))
-            )
+            call.respond(HttpStatusCode.BadRequest, OaiErrorBody(OaiError(e.message ?: "Failed to load ONNX embedding model", "invalid_request_error")))
         }
     }
 
     post("/admin/onnx/embedding/unload") {
         if (!requireAdminPin(call)) return@post
         OnnxEmbeddingEngine.unload()
-        context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE)
-            .edit()
-            .remove("onnx_embedding_dir")
-            .apply()
+        context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE).edit().remove("onnx_embedding_dir").apply()
         call.respond(AdminOkResponse(ok = true, message = "ONNX embedding model unloaded."))
     }
 
@@ -397,27 +438,150 @@ fun Route.installAdminRoutes(
             val req = call.receive<AdminOnnxLoadRequest>()
             OnnxNerEngine.load(File(req.dir_path))
             context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE)
-                .edit()
-                .putString("onnx_ner_dir", req.dir_path)
-                .apply()
+                .edit().putString("onnx_ner_dir", req.dir_path).apply()
             call.respond(AdminOkResponse(ok = true, message = "Loaded NER model: ${OnnxNerEngine.activeModelName}"))
         } catch (e: Exception) {
-            call.respond(
-                HttpStatusCode.BadRequest,
-                OaiErrorBody(OaiError(e.message ?: "Failed to load ONNX NER model", "invalid_request_error"))
-            )
+            call.respond(HttpStatusCode.BadRequest, OaiErrorBody(OaiError(e.message ?: "Failed to load ONNX NER model", "invalid_request_error")))
         }
     }
 
     post("/admin/onnx/ner/unload") {
         if (!requireAdminPin(call)) return@post
         OnnxNerEngine.unload()
-        context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE)
-            .edit()
-            .remove("onnx_ner_dir")
-            .apply()
+        context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE).edit().remove("onnx_ner_dir").apply()
         call.respond(AdminOkResponse(ok = true, message = "ONNX NER model unloaded."))
     }
+
+    // --- Web UI Hot-Updater Endpoints ---
+
+    get("/admin/ui/info") {
+        if (!requireAdminPin(call)) return@get
+        val checkRemote = call.request.queryParameters["check_remote"]?.equals("true", ignoreCase = true) == true
+        val installed = WebUiManager.getInstalledManifest(context)
+        val baseUrl = WebUiManager.getBaseUrl(context)
+        var remote: WebUiManifest? = null
+        var remoteErr: String? = null
+        if (checkRemote) {
+            try {
+                remote = withContext(Dispatchers.IO) { WebUiManager.fetchRemoteManifest(baseUrl) }
+            } catch (e: Exception) {
+                remoteErr = e.message ?: "Failed to check remote manifest"
+            }
+        }
+        call.respond(
+            AdminUiInfoResponse(
+                app_version = appVersion,
+                is_bootstrap = installed == null,
+                installed = installed,
+                base_url = baseUrl,
+                remote = remote,
+                remote_error = remoteErr
+            )
+        )
+    }
+
+    post("/admin/ui/update") {
+        if (!requireAdminPin(call)) return@post
+        try {
+            val req = try { call.receive<AdminUiUpdateRequest>() } catch (_: Exception) { AdminUiUpdateRequest() }
+            val baseUrl = if (!req.base_url.isNullOrBlank()) {
+                WebUiManager.setBaseUrl(context, req.base_url)
+            } else {
+                WebUiManager.getBaseUrl(context)
+            }
+
+            val remote = try {
+                withContext(Dispatchers.IO) { WebUiManager.fetchRemoteManifest(baseUrl) }
+            } catch (_: Exception) {
+                null
+            }
+            val zipUrl = remote?.zip_url?.takeIf { it.isNotBlank() } ?: "$baseUrl/webui.zip"
+            val stagingDir = File(context.cacheDir, "webui_download")
+            val snap = EdgeDownloader.startDownload(
+                label = "Web UI ${remote?.version ?: "update"}",
+                kind = "webui",
+                targetDir = stagingDir,
+                files = listOf(DownloadFileSpec(url = zipUrl, filename = "webui.zip", sha256 = remote?.sha256)),
+                onComplete = { dir ->
+                    val zip = File(dir, "webui.zip")
+                    WebUiManager.installFromZip(context, zip, remote?.sha256)
+                    zip.delete()
+                }
+            )
+            call.respond(snap)
+        } catch (e: Exception) {
+            call.respond(HttpStatusCode.BadRequest, OaiErrorBody(OaiError(e.message ?: "Failed to start Web UI update", "invalid_request_error")))
+        }
+    }
+
+    post("/admin/ui/upload") {
+        if (!requireAdminPin(call)) return@post
+        try {
+            val bytes = call.receive<ByteArray>()
+            if (bytes.isEmpty() || bytes.size > 20 * 1024 * 1024) {
+                call.respond(HttpStatusCode.BadRequest, OaiErrorBody(OaiError("Invalid zip payload size", "invalid_request_error")))
+                return@post
+            }
+            val tmpZip = File(context.cacheDir, "webui_manual_upload.zip")
+            try {
+                tmpZip.writeBytes(bytes)
+                val installed = WebUiManager.installFromZip(context, tmpZip)
+                call.respond(AdminOkResponse(ok = true, message = "Installed Web UI ${installed?.version ?: "custom"}"))
+            } finally {
+                tmpZip.delete()
+            }
+        } catch (e: Exception) {
+            call.respond(HttpStatusCode.BadRequest, OaiErrorBody(OaiError(e.message ?: "Failed to install uploaded Web UI zip", "invalid_request_error")))
+        }
+    }
+
+    post("/admin/ui/reset") {
+        if (!requireAdminPin(call)) return@post
+        WebUiManager.resetToBootstrap(context)
+        call.respond(AdminOkResponse(ok = true, message = "Reset Web UI to embedded bootstrap."))
+    }
+
+    // --- Model Hub Downloader Endpoints ---
+
+    get("/admin/downloads/status") {
+        if (!requireAdminPin(call)) return@get
+        call.respond(EdgeDownloader.snapshot())
+    }
+
+    post("/admin/downloads/start") {
+        if (!requireAdminPin(call)) return@post
+        try {
+            val req = call.receive<AdminDownloadStartRequest>()
+            val targetDir = when (req.kind.lowercase()) {
+                "llm" -> ModelManager.getModelsDirectory()
+                "onnx" -> {
+                    val folder = DownloadSecurity.sanitizeFileName(req.folder_name ?: req.label.replace(Regex("[^A-Za-z0-9._-]"), "-"))
+                    File(ModelManager.getOnnxModelsDirectory(), folder)
+                }
+                else -> throw IllegalArgumentException("Unsupported download kind '${req.kind}' (expected 'llm' or 'onnx')")
+            }
+            val hfToken = context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE)
+                .getString("hf_token", null)
+            val snap = EdgeDownloader.startDownload(
+                label = req.label,
+                kind = req.kind.lowercase(),
+                targetDir = targetDir,
+                files = req.files,
+                hfToken = hfToken
+            )
+            call.respond(snap)
+        } catch (e: Exception) {
+            call.respond(HttpStatusCode.BadRequest, OaiErrorBody(OaiError(e.message ?: "Failed to start download", "invalid_request_error")))
+        }
+    }
+
+    post("/admin/downloads/cancel") {
+        if (!requireAdminPin(call)) return@post
+        EdgeDownloader.cancel()
+        call.respond(EdgeDownloader.snapshot())
+    }
+
+    // --- Security Settings ---
 
     post("/admin/settings/pin") {
         if (!requireAdminPin(call)) return@post
@@ -426,17 +590,23 @@ fun Route.installAdminRoutes(
             val validated = AdminPinStore.validatePinFormat(req.new_pin)
             AdminPinStore.pin = validated
             context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE)
-                .edit()
-                .putString("admin_pin", validated)
-                .apply()
+                .edit().putString("admin_pin", validated).apply()
             ServerConsole.log(LogCategory.SERVER, "Admin PIN updated via Web UI.")
             call.respond(AdminOkResponse(ok = true, message = "Admin PIN updated."))
         } catch (e: Exception) {
-            call.respond(
-                HttpStatusCode.BadRequest,
-                OaiErrorBody(OaiError(e.message ?: "Invalid PIN", "invalid_request_error"))
-            )
+            call.respond(HttpStatusCode.BadRequest, OaiErrorBody(OaiError(e.message ?: "Invalid PIN", "invalid_request_error")))
         }
+    }
+
+    post("/admin/settings/hf-token") {
+        if (!requireAdminPin(call)) return@post
+        val req = call.receive<AdminHfTokenRequest>()
+        val clean = req.token?.trim()?.ifEmpty { null }
+        val prefs = context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE).edit()
+        if (clean == null) prefs.remove("hf_token") else prefs.putString("hf_token", clean)
+        prefs.apply()
+        ServerConsole.log(LogCategory.SERVER, if (clean == null) "HF Token cleared." else "HF Token saved.")
+        call.respond(AdminOkResponse(ok = true, message = if (clean == null) "HF Token cleared." else "HF Token saved."))
     }
 }
 

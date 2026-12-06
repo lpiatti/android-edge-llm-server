@@ -70,11 +70,27 @@ jobs:
         # Run unit tests before building the debug APK
         run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
 
+      - name: Package Web UI bundle
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          (cd webui && zip -r ../dist/webui.zip .)
+          SHA256=$(sha256sum dist/webui.zip | awk '{print $1}')
+          python3 -c "
+          import json, pathlib
+          m = json.loads(pathlib.Path('webui/manifest.json').read_text(encoding='utf-8'))
+          m['sha256'] = '$SHA256'
+          pathlib.Path('dist/manifest.json').write_text(json.dumps(m, indent=2) + '\n', encoding='utf-8')
+          "
+
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: edge-llm-server-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            dist/webui.zip
+            dist/manifest.json
           if-no-files-found: error
           retention-days: 7
 
@@ -103,8 +119,8 @@ jobs:
           set -euo pipefail
           mv app-debug.apk edge-llm-server-debug.apk
           gh release delete dev-latest --cleanup-tag --yes || true
-          gh release create dev-latest edge-llm-server-debug.apk \
+          gh release create dev-latest edge-llm-server-debug.apk webui.zip manifest.json \
             --prerelease \
             --target "$TARGET_SHA" \
             --title "Dev build (latest CI)" \
-            --notes "Debug APK built by CI from \`$SOURCE_REF\` at commit $TARGET_SHA. Overwritten on every build: not a release."
+            --notes "Debug APK + decoupled Web UI built by CI from \`$SOURCE_REF\` at commit $TARGET_SHA. Overwritten on every build: not a release."

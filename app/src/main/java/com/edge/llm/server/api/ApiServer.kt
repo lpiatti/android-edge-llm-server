@@ -139,7 +139,10 @@ fun Application.edgeApiModule(context: Context, appVersion: String, startTimeMs:
 
         // ---------------- Edge Helper Services & Web UI / Admin ----------------
 
-        installEdgeServiceRoutes { authorized(it, ErrorStyle.OPENAI) }
+        installEdgeServiceRoutes(
+            openAiAuthorized = { authorized(it, ErrorStyle.OPENAI) },
+            ollamaAuthorized = { authorized(it, ErrorStyle.OLLAMA) }
+        )
         installAdminRoutes(context, appVersion, startTimeMs, queueProvider)
         installWebUiRoutes(context)
 
@@ -211,8 +214,8 @@ fun Application.edgeApiModule(context: Context, appVersion: String, startTimeMs:
             }
         }
 
-        for (path in listOf("/api/pull", "/api/push", "/api/create", "/api/copy", "/api/embed", "/api/embeddings")) {
-            post(path) { notImplemented(call, ErrorStyle.OLLAMA, "$path is not supported: models are loaded from the device (ENGINE tab).") }
+        for (path in listOf("/api/pull", "/api/push", "/api/create", "/api/copy")) {
+            post(path) { notImplemented(call, ErrorStyle.OLLAMA, "$path is not supported: models are loaded from the device (Model Hub / CONTROL tab).") }
         }
         delete("/api/delete") { notImplemented(call, ErrorStyle.OLLAMA, "/api/delete is not supported.") }
     }

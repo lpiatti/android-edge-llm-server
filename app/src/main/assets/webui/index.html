@@ -3,776 +3,158 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Edge LLM Server — Control Panel</title>
+<title>Edge LLM Server — Web UI Bootstrap</title>
 <style>
-  :root {
-    --bg: #0f1115;
-    --panel: #171a21;
-    --panel-2: #1e222b;
-    --border: #2a303c;
-    --text: #e6e9ef;
-    --muted: #8b94a5;
-    --green: #00e676;
-    --blue: #4c8dff;
-    --amber: #ffb300;
-    --red: #ff5252;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  }
+  :root { --bg:#0e1116; --card:#161b22; --bd:#2b323d; --tx:#e6edf3; --mut:#8b949e; --acc:#2f81f7; --ok:#3fb950; --err:#f85149; --mono:ui-monospace,Consolas,monospace; }
   * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font-family: var(--sans); font-size: 14px; line-height: 1.45;
-  }
-  header {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 12px; padding: 12px 18px; background: var(--panel); border-bottom: 1px solid var(--border);
-  }
-  .brand { font-family: var(--mono); font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 10px; }
-  .pill {
-    display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px;
-    border-radius: 999px; font-family: var(--mono); font-size: 11px; border: 1px solid var(--border);
-    background: var(--panel-2); color: var(--muted);
-  }
-  .pill.ok { color: var(--green); border-color: rgba(0,230,118,.35); }
-  .pill.warn { color: var(--amber); border-color: rgba(255,179,0,.35); }
-  .pill.err { color: var(--red); border-color: rgba(255,82,82,.35); }
-  nav {
-    display: flex; gap: 6px; padding: 10px 18px; background: var(--panel);
-    border-bottom: 1px solid var(--border); overflow-x: auto;
-  }
-  nav button {
-    background: transparent; color: var(--muted); border: 1px solid transparent;
-    padding: 7px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 13px;
-  }
-  nav button.active { background: var(--panel-2); color: var(--text); border-color: var(--border); }
-  main { max-width: 1060px; margin: 0 auto; padding: 18px; }
-  .tab { display: none; }
-  .tab.active { display: block; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-bottom: 16px; }
-  .card {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
-    padding: 14px 16px; margin-bottom: 14px;
-  }
-  .card h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-family: var(--mono); }
-  .metric { font-family: var(--mono); font-size: 20px; font-weight: 700; margin-bottom: 4px; }
-  .sub { font-size: 12px; color: var(--muted); font-family: var(--mono); }
-  .bar-wrap { height: 7px; background: var(--panel-2); border-radius: 4px; overflow: hidden; margin-top: 8px; }
-  .bar-fill { height: 100%; background: var(--green); transition: width .3s; }
-  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-  .col { flex: 1; min-width: 200px; }
-  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-family: var(--mono); }
-  input, select, textarea {
-    width: 100%; background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 8px 10px; font-family: inherit; font-size: 13px;
-  }
-  textarea { font-family: var(--mono); resize: vertical; }
-  button.btn {
-    background: var(--blue); color: #fff; border: none; border-radius: 6px;
-    padding: 8px 14px; font-weight: 600; cursor: pointer; font-size: 13px;
-  }
-  button.btn.sec { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); }
-  button.btn.danger { background: #b91c1c; }
-  button.btn.ok { background: #15803d; }
-  button.btn:disabled { opacity: .45; cursor: not-allowed; }
-  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
-  .seg button {
-    background: var(--panel-2); color: var(--muted); border: none; border-right: 1px solid var(--border);
-    padding: 7px 12px; cursor: pointer; font-family: var(--mono); font-size: 12px;
-  }
-  .seg button:last-child { border-right: none; }
-  .seg button.active { background: var(--blue); color: #fff; font-weight: 700; }
-  .chat-box {
-    height: 360px; overflow-y: auto; background: #0a0c10; border: 1px solid var(--border);
-    border-radius: 8px; padding: 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 10px;
-  }
-  .msg { padding: 9px 12px; border-radius: 8px; max-width: 88%; white-space: pre-wrap; word-break: break-word; }
-  .msg.user { align-self: flex-end; background: #1d3557; }
-  .msg.assistant { align-self: flex-start; background: var(--panel-2); border: 1px solid var(--border); }
-  .log-box {
-    height: 420px; overflow-y: auto; background: #0a0c10; border: 1px solid var(--border);
-    border-radius: 8px; padding: 12px; font-family: var(--mono); font-size: 11.5px; color: #a7f3d0; white-space: pre-wrap;
-  }
-  .badge {
-    display: inline-block; padding: 2px 7px; border-radius: 4px; font-family: var(--mono);
-    font-size: 11px; background: #243047; color: #93c5fd; margin: 2px 4px 2px 0;
-  }
-  .lock-screen {
-    max-width: 360px; margin: 70px auto; background: var(--panel); border: 1px solid var(--border);
-    border-radius: 10px; padding: 24px; text-align: center;
-  }
-  .hidden { display: none !important; }
-  .toast { font-family: var(--mono); font-size: 12px; margin-top: 8px; min-height: 18px; }
+  body { margin:0; background:var(--bg); color:var(--tx); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; padding:24px 16px; }
+  .box { max-width:480px; margin:36px auto; background:var(--card); border:1px solid var(--bd); border-radius:10px; padding:22px; }
+  h1 { margin:0 0 6px; font-size:18px; font-family:var(--mono); }
+  p { margin:0 0 14px; color:var(--mut); font-size:13px; line-height:1.45; }
+  label { display:block; font-size:11.5px; color:var(--mut); font-family:var(--mono); margin:10px 0 4px; }
+  input { width:100%; background:#0d1117; color:var(--tx); border:1px solid var(--bd); border-radius:6px; padding:9px 10px; font-size:13px; }
+  button { width:100%; margin-top:12px; background:var(--acc); color:#fff; border:none; border-radius:6px; padding:10px 14px; font-weight:600; font-size:13.5px; cursor:pointer; }
+  button.sec { background:#21262d; border:1px solid var(--bd); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .bar { height:8px; background:#0d1117; border-radius:4px; overflow:hidden; margin-top:10px; display:none; }
+  .fill { height:100%; width:0%; background:var(--ok); transition:width .25s; }
+  .meta { font-family:var(--mono); font-size:12px; background:#0d1117; border:1px solid var(--bd); border-radius:6px; padding:10px; margin-bottom:10px; }
+  .msg { font-family:var(--mono); font-size:12px; margin-top:10px; min-height:18px; }
+  .hidden { display:none; }
 </style>
 </head>
 <body>
 
-<div id="lockView" class="lock-screen">
-  <h2 style="margin-top:0;font-family:var(--mono);">Edge LLM Server</h2>
-  <p style="color:var(--muted);font-size:13px;">Enter LAN Admin PIN to unlock device control</p>
-  <input id="pinInput" type="password" inputmode="numeric" placeholder="••••" autocomplete="off" style="text-align:center;font-size:18px;letter-spacing:6px;margin-bottom:12px;">
-  <button class="btn" style="width:100%;" onclick="verifyPin()">Unlock Control Panel</button>
-  <div id="pinErr" class="toast" style="color:var(--red);"></div>
+<div id="pinBox" class="box">
+  <h1>Edge LLM Server</h1>
+  <p>Minimal embedded bootstrap. Enter your LAN Admin PIN to install or update the Web UI.</p>
+  <input id="pinInput" type="password" inputmode="numeric" placeholder="••••" autocomplete="off" style="text-align:center;font-size:18px;letter-spacing:6px;">
+  <button onclick="unlock()">Unlock</button>
+  <div id="pinMsg" class="msg" style="color:var(--err);"></div>
 </div>
 
-<div id="appView" class="hidden">
-  <header>
-    <div class="brand">
-      <span>EDGE LLM SERVER</span>
-      <span id="hdrVer" class="pill">v—</span>
-      <span id="hdrLlm" class="pill err">LLM: unloaded</span>
-      <span id="hdrRam" class="pill">RAM: —</span>
-    </div>
-    <div class="row">
-      <input id="apiKeyInput" type="password" placeholder="Optional Bearer API Key (if set)" style="width:210px;padding:6px 9px;font-size:12px;">
-      <button class="btn sec" onclick="refreshAll()">Refresh</button>
-      <button class="btn sec" onclick="logoutPin()">Lock</button>
-    </div>
-  </header>
-
-  <nav>
-    <button class="active" onclick="showTab('control', this)">Control &amp; Status</button>
-    <button onclick="showTab('chat', this)">Chat Tester</button>
-    <button onclick="showTab('edge', this)">Edge Helpers (PII &amp; Embeddings)</button>
-    <button onclick="showTab('logs', this)">Logs</button>
-  </nav>
-
-  <main>
-    <!-- TAB 1: CONTROL & STATUS -->
-    <section id="tab-control" class="tab active">
-      <div class="grid">
-        <div class="card">
-          <h3>Active LLM Engine</h3>
-          <div id="stModel" class="metric" style="font-size:15px;word-break:break-all;">—</div>
-          <div id="stBackend" class="sub">Backend: — | CTX: —</div>
-          <div id="stLoadTime" class="sub">Load time: —</div>
-        </div>
-        <div class="card">
-          <h3>Device Physical RAM</h3>
-          <div id="stRam" class="metric">—</div>
-          <div id="stJvm" class="sub">JVM: —</div>
-          <div class="bar-wrap"><div id="ramBar" class="bar-fill" style="width:0%"></div></div>
-        </div>
-        <div class="card">
-          <h3>Throughput &amp; Queue</h3>
-          <div id="stTps" class="metric">0.0 tok/s</div>
-          <div id="stTtft" class="sub">TTFT: 0 ms | Queue: 0/4</div>
-          <div id="stReqs" class="sub">Requests: 0 | Tokens: 0</div>
-        </div>
-        <div class="card">
-          <h3>1-Model GPU Cache Slot</h3>
-          <div id="stCache" class="metric">0 MB</div>
-          <div class="sub" style="margin-bottom:8px;">Preserved across restarts for same model</div>
-          <button class="btn sec" onclick="clearGpuCache()">Clear GPU Cache</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>Load / Switch LLM Model (.litertlm)</h3>
-        <div class="row" style="margin-bottom:10px;">
-          <div class="col">
-            <label>Model File (<span id="modelsDirLabel">/sdcard/Download/llm-server/models/</span>)</label>
-            <select id="llmSelect"></select>
-          </div>
-          <div style="min-width:130px;">
-            <label>Mode</label>
-            <div class="seg">
-              <button id="modeRealBtn" class="active" onclick="setMode(false)">REAL</button>
-              <button id="modeMockBtn" onclick="setMode(true)">MOCK</button>
-            </div>
-          </div>
-        </div>
-        <div class="row" style="margin-bottom:12px;">
-          <div>
-            <label>Backend</label>
-            <div class="seg">
-              <button id="bkCpu" onclick="setBackend('CPU')">CPU</button>
-              <button id="bkGpu" class="active" onclick="setBackend('GPU')">GPU</button>
-              <button id="bkNpu" onclick="setBackend('NPU')">NPU</button>
-            </div>
-          </div>
-          <div>
-            <label>Context Window (maxNumTokens)</label>
-            <div class="seg">
-              <button id="ctx1024" onclick="setCtx(1024)">1K</button>
-              <button id="ctx2048" class="active" onclick="setCtx(2048)">2K</button>
-              <button id="ctx4096" onclick="setCtx(4096)">4K</button>
-              <button id="ctx8192" onclick="setCtx(8192)">8K</button>
-            </div>
-          </div>
-        </div>
-        <div class="row">
-          <button id="loadLlmBtn" class="btn ok" onclick="loadLlm()">Load Model</button>
-          <button class="btn danger" onclick="unloadLlm()">Unload LLM</button>
-          <span id="llmActionMsg" class="toast"></span>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>Admin Security (LAN PIN)</h3>
-        <div class="row">
-          <input id="newPinInput" type="password" inputmode="numeric" placeholder="New PIN (min 4 chars)" style="max-width:220px;">
-          <button class="btn sec" onclick="changePin()">Update PIN</button>
-          <span id="pinChangeMsg" class="toast"></span>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 2: CHAT TESTER -->
-    <section id="tab-chat" class="tab">
-      <div class="card">
-        <div class="row" style="margin-bottom:10px;">
-          <div class="col">
-            <label>System Prompt</label>
-            <input id="sysPrompt" value="You are a concise, helpful assistant.">
-          </div>
-          <div style="width:100px;">
-            <label>Temp</label>
-            <input id="chatTemp" type="number" step="0.1" min="0" max="2" value="0.7">
-          </div>
-          <div style="width:110px;">
-            <label>Max Tokens</label>
-            <input id="chatMaxTok" type="number" min="16" max="4096" value="256">
-          </div>
-        </div>
-        <div id="chatBox" class="chat-box"></div>
-        <div class="row">
-          <input id="chatInput" placeholder="Write a prompt and press Enter..." onkeydown="if(event.key==='Enter')sendChat()">
-          <button id="chatSendBtn" class="btn" onclick="sendChat()">Send</button>
-          <button class="btn sec" onclick="clearChat()">Clear</button>
-        </div>
-        <div id="chatMetrics" class="toast" style="color:var(--muted);"></div>
-      </div>
-    </section>
-
-    <!-- TAB 3: EDGE HELPERS -->
-    <section id="tab-edge" class="tab">
-      <div class="card">
-        <h3>PII Anonymizer (/v1/anonymize &amp; /v1/deanonymize)</h3>
-        <div class="row" style="margin-bottom:10px;">
-          <div class="col">
-            <label>Optional ONNX NER Model (<span id="onnxDirLabel">/sdcard/Download/llm-server/models/onnx/</span>)</label>
-            <select id="nerSelect"></select>
-          </div>
-          <div class="row" style="align-self:flex-end;">
-            <button class="btn ok" onclick="loadOnnxNer()">Load NER</button>
-            <button class="btn sec" onclick="unloadOnnxNer()">Unload NER</button>
-          </div>
-        </div>
-        <div id="nerStatus" class="sub" style="margin-bottom:10px;">Mode: rules (deterministic Italian CF, P.IVA, IBAN, Email, Phone, Card, IP)</div>
-        <label>Input Text (with sensitive data)</label>
-        <textarea id="piiInput" rows="3">Mario Rossi (CF RSSMRA85M01H501Z, email mario.rossi@example.it, IBAN IT60X0542811101000000123456, tel +39 347 123 4567) chiede assistenza per P.IVA IT01234567897.</textarea>
-        <div class="row" style="margin:10px 0;">
-          <button class="btn" onclick="runAnonymize()">Anonymize</button>
-          <button class="btn sec" onclick="runDeanonymize()">Deanonymize Round-Trip</button>
-          <span id="piiEngineMsg" class="sub"></span>
-        </div>
-        <div id="piiBadges" style="margin-bottom:8px;"></div>
-        <div class="row">
-          <div class="col">
-            <label>Anonymized / Restored Output</label>
-            <textarea id="piiOutput" rows="4" readonly></textarea>
-          </div>
-          <div class="col">
-            <label>Reversible Mapping JSON</label>
-            <textarea id="piiMapping" rows="4" readonly></textarea>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>ONNX Embeddings (/v1/embeddings)</h3>
-        <div class="row" style="margin-bottom:10px;">
-          <div class="col">
-            <label>Selectable ONNX Embedding Model</label>
-            <select id="embSelect"></select>
-          </div>
-          <div class="row" style="align-self:flex-end;">
-            <button class="btn ok" onclick="loadOnnxEmb()">Load Embedding</button>
-            <button class="btn sec" onclick="unloadOnnxEmb()">Unload</button>
-          </div>
-        </div>
-        <div id="embStatus" class="sub" style="margin-bottom:10px;">Embedding engine: Unloaded</div>
-        <div class="row" style="margin-bottom:10px;">
-          <div class="col">
-            <label>Text A</label>
-            <input id="embTextA" value="Come configurare una fattura elettronica in regime forfettario">
-          </div>
-          <div class="col">
-            <label>Text B</label>
-            <input id="embTextB" value="Regole per la fatturazione elettronica delle partite IVA forfettarie">
-          </div>
-        </div>
-        <div class="row">
-          <button class="btn" onclick="testEmbeddings()">Compute Embeddings &amp; Cosine Similarity</button>
-          <span id="embResult" class="sub"></span>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 4: LOGS -->
-    <section id="tab-logs" class="tab">
-      <div class="card">
-        <div class="row" style="justify-content:space-between;margin-bottom:10px;">
-          <div class="seg">
-            <button id="logALL" class="active" onclick="setLogCat('ALL')">ALL</button>
-            <button id="logSERVER" onclick="setLogCat('SERVER')">SERVER</button>
-            <button id="logENGINE" onclick="setLogCat('ENGINE')">ENGINE</button>
-            <button id="logUI" onclick="setLogCat('UI')">UI</button>
-          </div>
-          <div class="row">
-            <button class="btn sec" onclick="loadLogs()">Refresh</button>
-            <button class="btn sec" onclick="copyLogs()">Copy</button>
-            <button class="btn danger" onclick="clearLogs()">Clear</button>
-          </div>
-        </div>
-        <div id="logBox" class="log-box"></div>
-      </div>
-    </section>
-  </main>
+<div id="bootBox" class="box hidden">
+  <h1>Web UI Setup (Bootstrap)</h1>
+  <p>The full multi-page Web UI (Dashboard, Chat, PII Anonymizer, Embeddings, Model Hub, Diagnostics) is hosted separately from the APK so it updates without reinstalling.</p>
+  <div id="infoMeta" class="meta">Checking versions...</div>
+  <label>Trusted GitHub Release Base URL</label>
+  <input id="baseUrl" placeholder="https://github.com/lpiatti/android-edge-llm-server/releases/download/dev-latest">
+  <button id="dlBtn" onclick="downloadWebUi()">Download &amp; Install Web UI</button>
+  <div id="progBar" class="bar"><div id="progFill" class="fill"></div></div>
+  <label style="margin-top:16px;">Offline fallback: upload local <code>webui.zip</code></label>
+  <input id="zipFile" type="file" accept=".zip">
+  <button class="sec" onclick="uploadZip()">Install Uploaded Zip</button>
+  <button class="sec" onclick="lock()">Lock</button>
+  <div id="bootMsg" class="msg"></div>
 </div>
 
 <script>
 const LS_PIN = 'edge_llm_admin_pin';
-const LS_API_KEY = 'edge_llm_api_key';
-let selectedMock = false;
-let selectedBackend = 'GPU';
-let selectedCtx = 2048;
-let logCategory = 'ALL';
-let chatHistory = [];
-let lastMapping = {};
-let pollTimer = null;
+const pin = () => localStorage.getItem(LS_PIN) || '';
 
-function getPin() { return localStorage.getItem(LS_PIN) || ''; }
-function getApiKey() { return (document.getElementById('apiKeyInput')?.value || localStorage.getItem(LS_API_KEY) || '').trim(); }
-
-document.getElementById('apiKeyInput').addEventListener('change', e => {
-  localStorage.setItem(LS_API_KEY, e.target.value.trim());
-});
-
-async function adminFetch(url, opts = {}) {
-  const headers = Object.assign({}, opts.headers || {}, { 'X-Admin-Pin': getPin() });
-  if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
-  const res = await fetch(url, Object.assign({}, opts, { headers }));
-  if (res.status === 401) {
-    showLock('Session locked or PIN invalid');
-    throw new Error('Unauthorized');
-  }
-  return res;
+async function admin(url, opts = {}) {
+  const headers = Object.assign({}, opts.headers || {}, { 'X-Admin-Pin': pin() });
+  const r = await fetch(url, Object.assign({}, opts, { headers }));
+  if (r.status === 401) { showPin('Invalid or expired PIN'); throw new Error('401'); }
+  return r;
 }
 
-async function apiFetch(url, opts = {}) {
-  const headers = Object.assign({}, opts.headers || {});
-  const key = getApiKey();
-  if (key) headers['Authorization'] = 'Bearer ' + key;
-  if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
-  return fetch(url, Object.assign({}, opts, { headers }));
+function showPin(msg = '') {
+  document.getElementById('bootBox').classList.add('hidden');
+  document.getElementById('pinBox').classList.remove('hidden');
+  document.getElementById('pinMsg').textContent = msg;
 }
 
-function showLock(msg = '') {
-  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-  document.getElementById('appView').classList.add('hidden');
-  document.getElementById('lockView').classList.remove('hidden');
-  document.getElementById('pinErr').textContent = msg;
-}
-
-function showApp() {
-  document.getElementById('lockView').classList.add('hidden');
-  document.getElementById('appView').classList.remove('hidden');
-  const savedKey = localStorage.getItem(LS_API_KEY) || '';
-  document.getElementById('apiKeyInput').value = savedKey;
-  refreshAll();
-  if (!pollTimer) pollTimer = setInterval(refreshStatus, 3000);
-}
-
-async function verifyPin() {
-  const pin = document.getElementById('pinInput').value.trim();
-  if (!pin) return;
-  localStorage.setItem(LS_PIN, pin);
+async function unlock() {
+  const v = document.getElementById('pinInput').value.trim();
+  if (!v) return;
+  localStorage.setItem(LS_PIN, v);
   try {
-    const res = await fetch('/admin/auth/verify', { method: 'POST', headers: { 'X-Admin-Pin': pin } });
-    if (!res.ok) {
-      localStorage.removeItem(LS_PIN);
-      document.getElementById('pinErr').textContent = 'Wrong PIN';
-      return;
-    }
-    showApp();
-  } catch (e) {
-    document.getElementById('pinErr').textContent = e.message;
+    const r = await fetch('/admin/auth/verify', { method: 'POST', headers: { 'X-Admin-Pin': v } });
+    if (!r.ok) { localStorage.removeItem(LS_PIN); document.getElementById('pinMsg').textContent = 'Wrong PIN'; return; }
+    initBoot();
+  } catch (e) { document.getElementById('pinMsg').textContent = e.message; }
+}
+
+document.getElementById('pinInput').addEventListener('keydown', e => { if (e.key === 'Enter') unlock(); });
+
+function lock() { localStorage.removeItem(LS_PIN); document.getElementById('pinInput').value = ''; showPin(); }
+
+async function initBoot() {
+  document.getElementById('pinBox').classList.add('hidden');
+  document.getElementById('bootBox').classList.remove('hidden');
+  const r = await admin('/admin/ui/info?check_remote=true');
+  const d = await r.json();
+  document.getElementById('baseUrl').value = d.base_url || '';
+  const rem = d.remote ? ('v' + d.remote.version + (d.remote.notes ? ' — ' + d.remote.notes : '')) : ('Unavailable (' + (d.remote_error || 'offline') + ')');
+  document.getElementById('infoMeta').textContent =
+    'App: v' + d.app_version + '\nInstalled UI: ' + (d.installed ? 'v' + d.installed.version : 'Bootstrap only') + '\nRemote UI: ' + rem;
+  if (d.remote && d.remote.version) {
+    document.getElementById('dlBtn').textContent = 'Download & Install Web UI v' + d.remote.version;
   }
 }
 
-document.getElementById('pinInput').addEventListener('keydown', e => {
-  if (e.key === 'Enter') verifyPin();
-});
-
-function logoutPin() {
-  localStorage.removeItem(LS_PIN);
-  document.getElementById('pinInput').value = '';
-  showLock();
-}
-
-function showTab(name, btn) {
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
-  document.getElementById('tab-' + name).classList.add('active');
-  btn.classList.add('active');
-  if (name === 'logs') loadLogs();
-}
-
-function setMode(mock) {
-  selectedMock = mock;
-  document.getElementById('modeRealBtn').classList.toggle('active', !mock);
-  document.getElementById('modeMockBtn').classList.toggle('active', mock);
-}
-
-function setBackend(bk) {
-  selectedBackend = bk;
-  ['CPU','GPU','NPU'].forEach(b => document.getElementById('bk' + b[0] + b.slice(1).toLowerCase()).classList.toggle('active', b === bk));
-}
-
-function setCtx(ctx) {
-  selectedCtx = ctx;
-  [1024,2048,4096,8192].forEach(c => document.getElementById('ctx' + c).classList.toggle('active', c === ctx));
-}
-
-async function refreshAll() {
-  await Promise.all([refreshStatus(), refreshModels()]);
-}
-
-async function refreshStatus() {
-  try {
-    const res = await adminFetch('/admin/status');
-    const s = await res.json();
-    document.getElementById('hdrVer').textContent = 'v' + s.app_version + ' · up ' + s.uptime_seconds + 's';
-    const hdrLlm = document.getElementById('hdrLlm');
-    if (s.llm.loading) {
-      hdrLlm.textContent = 'LLM: LOADING...';
-      hdrLlm.className = 'pill warn';
-    } else if (s.llm.loaded) {
-      hdrLlm.textContent = 'LLM: ' + s.llm.model_id + ' (' + s.llm.backend + ')';
-      hdrLlm.className = 'pill ok';
-    } else {
-      hdrLlm.textContent = 'LLM: unloaded';
-      hdrLlm.className = 'pill err';
-    }
-
-    const freeGb = (s.ram.avail_mb / 1024).toFixed(1);
-    const totGb = (s.ram.total_mb / 1024).toFixed(1);
-    document.getElementById('hdrRam').textContent = 'RAM: ' + freeGb + ' / ' + totGb + ' GB free';
-
-    document.getElementById('stModel').textContent = s.llm.loaded ? s.llm.model_name : (s.llm.loading ? 'Loading...' : 'Unloaded');
-    document.getElementById('stBackend').textContent = 'Backend: ' + s.llm.backend + ' | CTX: ' + (s.llm.max_num_tokens || 'default');
-    document.getElementById('stLoadTime').textContent = 'Load time: ' + (s.llm.load_time_ms / 1000).toFixed(1) + ' s' + (s.llm.error ? ' | Err: ' + s.llm.error : '');
-
-    document.getElementById('stRam').textContent = freeGb + ' GB free / ' + totGb + ' GB';
-    document.getElementById('stJvm').textContent = 'JVM Heap: ' + s.ram.jvm_used_mb + ' / ' + s.ram.jvm_max_mb + ' MB';
-    const bar = document.getElementById('ramBar');
-    bar.style.width = s.ram.percent_used + '%';
-    bar.style.background = s.ram.low_memory ? 'var(--red)' : (s.ram.percent_used > 82 ? 'var(--amber)' : 'var(--green)');
-
-    document.getElementById('stTps').textContent = s.stats.last_tps.toFixed(1) + ' tok/s';
-    document.getElementById('stTtft').textContent = 'TTFT: ' + s.stats.last_ttft_ms + ' ms | Queue: ' + s.stats.queued_requests + '/4';
-    document.getElementById('stReqs').textContent = 'Requests: ' + s.stats.total_requests + ' | Tokens: ' + s.stats.total_tokens;
-
-    document.getElementById('stCache').textContent = (s.ram.gpu_cache_bytes / (1024 * 1024)).toFixed(1) + ' MB';
-
-    document.getElementById('nerStatus').textContent = s.edge.ner_loaded
-      ? 'Mode: ' + s.edge.anonymizer_mode + ' (' + s.edge.ner_model + ')'
-      : 'Mode: ' + s.edge.anonymizer_mode;
-    document.getElementById('embStatus').textContent = s.edge.embedding_loaded
-      ? 'Loaded: ' + s.edge.embedding_model + ' (dim=' + s.edge.embedding_dim + ')'
-      : 'Embedding engine: Unloaded' + (s.edge.embedding_error ? ' — ' + s.edge.embedding_error : '');
-  } catch (_) {}
-}
-
-async function refreshModels() {
-  try {
-    const res = await adminFetch('/admin/models');
-    const d = await res.json();
-    document.getElementById('modelsDirLabel').textContent = d.models_dir;
-    document.getElementById('onnxDirLabel').textContent = d.onnx_dir;
-
-    const llmSel = document.getElementById('llmSelect');
-    const prevLlm = llmSel.value;
-    llmSel.innerHTML = '';
-    if (!d.llm_models.length) {
-      llmSel.innerHTML = '<option value="">No .litertlm found (use MOCK or copy to folder)</option>';
-    } else {
-      d.llm_models.forEach(m => {
-        const opt = document.createElement('option');
-        opt.value = m.path;
-        opt.textContent = m.name + ' (' + m.size_mb + ' MB)';
-        llmSel.appendChild(opt);
-      });
-      if (prevLlm) llmSel.value = prevLlm;
-    }
-
-    const embSel = document.getElementById('embSelect');
-    const nerSel = document.getElementById('nerSelect');
-    embSel.innerHTML = '';
-    nerSel.innerHTML = '';
-    if (!d.onnx_models.length) {
-      const empty = '<option value="">No ONNX subfolders in models/onnx/</option>';
-      embSel.innerHTML = empty;
-      nerSel.innerHTML = empty;
-    } else {
-      d.onnx_models.forEach(m => {
-        const label = m.name + ' [' + m.inferred_kind + ', ' + (m.size_bytes / (1024*1024)).toFixed(1) + ' MB' + (m.has_tokenizer ? '' : ', NO TOKENIZER') + ']';
-        const o1 = document.createElement('option'); o1.value = m.dir_path; o1.textContent = label;
-        const o2 = document.createElement('option'); o2.value = m.dir_path; o2.textContent = label;
-        embSel.appendChild(o1);
-        nerSel.appendChild(o2);
-      });
-    }
-  } catch (_) {}
-}
-
-async function loadLlm() {
-  const path = document.getElementById('llmSelect').value;
-  const msg = document.getElementById('llmActionMsg');
-  const btn = document.getElementById('loadLlmBtn');
-  if (!selectedMock && !path) { msg.style.color = 'var(--red)'; msg.textContent = 'No .litertlm selected'; return; }
+async function downloadWebUi() {
+  const btn = document.getElementById('dlBtn');
+  const msg = document.getElementById('bootMsg');
+  const bar = document.getElementById('progBar');
+  const fill = document.getElementById('progFill');
   btn.disabled = true;
-  msg.style.color = 'var(--amber)';
-  msg.textContent = 'Loading model (this can take 5-30s)...';
+  bar.style.display = 'block';
+  msg.style.color = '#e6edf3';
+  msg.textContent = 'Starting download...';
   try {
-    const res = await adminFetch('/admin/model/load', {
+    const r = await admin('/admin/ui/update', {
       method: 'POST',
-      body: JSON.stringify({ path: path || null, use_mock: selectedMock, backend: selectedBackend, max_num_tokens: selectedCtx })
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ base_url: document.getElementById('baseUrl').value.trim() })
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error?.message || 'Load failed');
-    msg.style.color = 'var(--green)';
-    msg.textContent = 'Loaded ' + data.model_name + ' in ' + (data.load_time_ms / 1000).toFixed(1) + 's';
-    refreshStatus();
-  } catch (e) {
-    msg.style.color = 'var(--red)';
-    msg.textContent = e.message;
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-async function unloadLlm() {
-  const res = await adminFetch('/admin/model/unload', { method: 'POST' });
-  if (res.ok) {
-    document.getElementById('llmActionMsg').style.color = 'var(--green)';
-    document.getElementById('llmActionMsg').textContent = 'Unloaded (GPU cache preserved).';
-    refreshStatus();
-  }
-}
-
-async function clearGpuCache() {
-  const res = await adminFetch('/admin/cache/clear', { method: 'POST' });
-  const d = await res.json();
-  document.getElementById('llmActionMsg').style.color = 'var(--green)';
-  document.getElementById('llmActionMsg').textContent = 'Cleared ' + d.files_deleted + ' cache files (' + (d.bytes_freed / (1024*1024)).toFixed(1) + ' MB).';
-  refreshStatus();
-}
-
-async function changePin() {
-  const newPin = document.getElementById('newPinInput').value.trim();
-  const msg = document.getElementById('pinChangeMsg');
-  const res = await adminFetch('/admin/settings/pin', { method: 'POST', body: JSON.stringify({ new_pin: newPin }) });
-  const d = await res.json();
-  if (!res.ok) { msg.style.color = 'var(--red)'; msg.textContent = d.error?.message || 'Failed'; return; }
-  localStorage.setItem(LS_PIN, newPin);
-  document.getElementById('newPinInput').value = '';
-  msg.style.color = 'var(--green)';
-  msg.textContent = 'PIN updated.';
-}
-
-function appendMsg(role, text) {
-  const box = document.getElementById('chatBox');
-  const div = document.createElement('div');
-  div.className = 'msg ' + role;
-  div.textContent = text;
-  box.appendChild(div);
-  box.scrollTop = box.scrollHeight;
-  return div;
-}
-
-function clearChat() {
-  chatHistory = [];
-  document.getElementById('chatBox').innerHTML = '';
-  document.getElementById('chatMetrics').textContent = '';
-}
-
-async function sendChat() {
-  const input = document.getElementById('chatInput');
-  const text = input.value.trim();
-  if (!text) return;
-  input.value = '';
-  appendMsg('user', text);
-  chatHistory.push({ role: 'user', content: text });
-
-  const sys = document.getElementById('sysPrompt').value.trim();
-  const msgs = sys ? [{ role: 'system', content: sys }, ...chatHistory] : [...chatHistory];
-  const temp = parseFloat(document.getElementById('chatTemp').value || '0.7');
-  const maxTok = parseInt(document.getElementById('chatMaxTok').value || '256', 10);
-
-  const assistantDiv = appendMsg('assistant', '...');
-  const btn = document.getElementById('chatSendBtn');
-  btn.disabled = true;
-  const t0 = performance.now();
-  let ttft = null;
-  let full = '';
-  let tokens = 0;
-
-  try {
-    const res = await apiFetch('/v1/chat/completions', {
-      method: 'POST',
-      body: JSON.stringify({ model: 'active', messages: msgs, temperature: temp, max_tokens: maxTok, stream: true })
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || ('HTTP ' + res.status));
-    }
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = '';
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      const lines = buf.split('\n');
-      buf = lines.pop() || '';
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith('data:')) continue;
-        const payload = trimmed.slice(5).trim();
-        if (payload === '[DONE]') continue;
-        try {
-          const obj = JSON.parse(payload);
-          if (obj.error) throw new Error(obj.error.message || JSON.stringify(obj.error));
-          const delta = obj.choices?.[0]?.delta?.content;
-          if (delta) {
-            if (ttft === null) ttft = Math.round(performance.now() - t0);
-            full += delta;
-            tokens++;
-            assistantDiv.textContent = full;
-            document.getElementById('chatBox').scrollTop = document.getElementById('chatBox').scrollHeight;
+    if (!r.ok) { const e = await r.json(); throw new Error(e.error?.message || 'Update failed'); }
+    const timer = setInterval(async () => {
+      try {
+        const sr = await admin('/admin/downloads/status');
+        const st = await sr.json();
+        fill.style.width = (st.percent || 0) + '%';
+        msg.textContent = st.status + ': ' + (st.percent || 0) + '%';
+        if (!st.active) {
+          clearInterval(timer);
+          if (st.status === 'completed') {
+            msg.style.color = '#3fb950';
+            msg.textContent = 'Installed! Reloading...';
+            setTimeout(() => location.reload(), 500);
+          } else {
+            btn.disabled = false;
+            msg.style.color = '#f85149';
+            msg.textContent = st.error || ('Status: ' + st.status);
           }
-        } catch (parseErr) {
-          if (parseErr.message && !payload.startsWith('{')) throw parseErr;
         }
-      }
-    }
-    chatHistory.push({ role: 'assistant', content: full });
-    const totalMs = Math.round(performance.now() - t0);
-    const decodeSec = Math.max(0.01, (totalMs - (ttft || totalMs)) / 1000);
-    document.getElementById('chatMetrics').textContent = 'TTFT: ' + (ttft ?? totalMs) + ' ms · Total: ' + totalMs + ' ms · ~' + (tokens / decodeSec).toFixed(1) + ' tok/s';
+      } catch (e) { clearInterval(timer); btn.disabled = false; }
+    }, 500);
   } catch (e) {
-    assistantDiv.textContent = 'ERROR: ' + e.message;
-    assistantDiv.style.color = 'var(--red)';
-  } finally {
     btn.disabled = false;
+    msg.style.color = '#f85149';
+    msg.textContent = e.message;
   }
 }
 
-async function loadOnnxNer() {
-  const dir = document.getElementById('nerSelect').value;
-  if (!dir) return;
-  const res = await adminFetch('/admin/onnx/ner/load', { method: 'POST', body: JSON.stringify({ dir_path: dir }) });
-  const d = await res.json();
-  document.getElementById('piiEngineMsg').textContent = res.ok ? d.message : (d.error?.message || 'Error');
-  refreshStatus();
+async function uploadZip() {
+  const file = document.getElementById('zipFile').files[0];
+  const msg = document.getElementById('bootMsg');
+  if (!file) { msg.style.color = '#f85149'; msg.textContent = 'Select webui.zip first'; return; }
+  msg.style.color = '#e6edf3';
+  msg.textContent = 'Uploading...';
+  const r = await admin('/admin/ui/upload', { method: 'POST', body: await file.arrayBuffer() });
+  const d = await r.json();
+  if (!r.ok) { msg.style.color = '#f85149'; msg.textContent = d.error?.message || 'Upload failed'; return; }
+  msg.style.color = '#3fb950';
+  msg.textContent = d.message + ' Reloading...';
+  setTimeout(() => location.reload(), 500);
 }
 
-async function unloadOnnxNer() {
-  await adminFetch('/admin/onnx/ner/unload', { method: 'POST' });
-  refreshStatus();
-}
-
-async function runAnonymize() {
-  const text = document.getElementById('piiInput').value;
-  const res = await apiFetch('/v1/anonymize', { method: 'POST', body: JSON.stringify({ text, use_ner: true }) });
-  const d = await res.json();
-  if (!res.ok) { document.getElementById('piiOutput').value = 'ERROR: ' + (d.error?.message || res.status); return; }
-  lastMapping = d.mapping || {};
-  document.getElementById('piiOutput').value = d.anonymized_text;
-  document.getElementById('piiMapping').value = JSON.stringify(lastMapping, null, 2);
-  document.getElementById('piiEngineMsg').textContent = 'Engine: ' + d.engine + ' · ' + d.entities.length + ' entities';
-  const badges = document.getElementById('piiBadges');
-  badges.innerHTML = '';
-  d.entities.forEach(e => {
-    const sp = document.createElement('span');
-    sp.className = 'badge';
-    sp.textContent = e.label + ': ' + e.text + ' (' + e.source + ')';
-    badges.appendChild(sp);
-  });
-}
-
-async function runDeanonymize() {
-  const text = document.getElementById('piiOutput').value;
-  const mapping = JSON.parse(document.getElementById('piiMapping').value || '{}');
-  const res = await apiFetch('/v1/deanonymize', { method: 'POST', body: JSON.stringify({ text, mapping }) });
-  const d = await res.json();
-  document.getElementById('piiOutput').value = res.ok ? d.text : ('ERROR: ' + (d.error?.message || res.status));
-}
-
-async function loadOnnxEmb() {
-  const dir = document.getElementById('embSelect').value;
-  if (!dir) return;
-  const res = await adminFetch('/admin/onnx/embedding/load', { method: 'POST', body: JSON.stringify({ dir_path: dir }) });
-  const d = await res.json();
-  document.getElementById('embResult').textContent = res.ok ? ('Loaded ' + d.model + ' (dim=' + d.dimension + ')') : (d.error?.message || 'Error');
-  refreshStatus();
-}
-
-async function unloadOnnxEmb() {
-  await adminFetch('/admin/onnx/embedding/unload', { method: 'POST' });
-  refreshStatus();
-}
-
-async function testEmbeddings() {
-  const a = document.getElementById('embTextA').value;
-  const b = document.getElementById('embTextB').value;
-  const out = document.getElementById('embResult');
-  const t0 = performance.now();
-  const res = await apiFetch('/v1/embeddings', { method: 'POST', body: JSON.stringify({ input: [a, b] }) });
-  const d = await res.json();
-  if (!res.ok) { out.style.color = 'var(--red)'; out.textContent = d.error?.message || ('HTTP ' + res.status); return; }
-  const v1 = d.data[0].embedding, v2 = d.data[1].embedding;
-  let dot = 0, n1 = 0, n2 = 0;
-  for (let i = 0; i < v1.length; i++) { dot += v1[i]*v2[i]; n1 += v1[i]*v1[i]; n2 += v2[i]*v2[i]; }
-  const cos = dot / (Math.sqrt(n1) * Math.sqrt(n2));
-  out.style.color = 'var(--green)';
-  out.textContent = 'Model: ' + d.model + ' | Dim: ' + v1.length + ' | Cosine similarity: ' + cos.toFixed(4) + ' | ' + Math.round(performance.now() - t0) + ' ms';
-}
-
-function setLogCat(cat) {
-  logCategory = cat;
-  ['ALL','SERVER','ENGINE','UI'].forEach(c => document.getElementById('log' + c).classList.toggle('active', c === cat));
-  loadLogs();
-}
-
-async function loadLogs() {
-  try {
-    const res = await adminFetch('/admin/logs?category=' + logCategory + '&limit=200');
-    const d = await res.json();
-    const box = document.getElementById('logBox');
-    box.textContent = d.entries.map(e => '[' + e.timestamp + '] [' + e.category + '] ' + e.message).join('\n');
-    box.scrollTop = box.scrollHeight;
-  } catch (_) {}
-}
-
-function copyLogs() {
-  navigator.clipboard?.writeText(document.getElementById('logBox').textContent || '');
-}
-
-async function clearLogs() {
-  await adminFetch('/admin/logs/clear', { method: 'POST' });
-  loadLogs();
-}
-
-if (getPin()) {
-  fetch('/admin/auth/verify', { method: 'POST', headers: { 'X-Admin-Pin': getPin() } })
-    .then(r => r.ok ? showApp() : showLock())
-    .catch(() => showLock());
-} else {
-  showLock();
+if (pin()) {
+  fetch('/admin/auth/verify', { method: 'POST', headers: { 'X-Admin-Pin': pin() } })
+    .then(r => r.ok ? initBoot() : showPin())
+    .catch(() => showPin());
 }
 </script>
 </body>
