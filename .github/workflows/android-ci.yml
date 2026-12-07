@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 jobs:
   # Job 1: Verify the repository rules and bootstrap structure are maintained
@@ -24,14 +25,14 @@ jobs:
 
           required_files=(
             "README.md"
+            "STATE.md"
+            "DECISIONI.md"
             "docs/index.md"
-            "docs/project-state.md"
             "docs/roadmap.md"
+            "docs/api-contract.md"
             "docs/architecture.md"
             "AGENTS.md"
             ".agents/README.md"
-            ".agents/bootstrap-phase-0.md"
-            ".agents/create-android-skeleton.md"
             "CLAUDE.md"
             ".claude/README.md"
           )
@@ -54,25 +55,95 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'zulu'
           java-version: '17'
 
       - name: Setup Gradle 8.4
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.4'
           cache-overwrite-existing: true
 
+      - name: Prepare APK Signing Keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_STORE_TYPE: ${{ secrets.SIGNING_STORE_TYPE }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$SIGNING_KEYSTORE_BASE64" ]]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/ci-signing.keystore"
+            {
+              echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/ci-signing.keystore"
+              echo "SIGNING_STORE_PASSWORD=${SIGNING_STORE_PASSWORD:-android}"
+              echo "SIGNING_KEY_ALIAS=${SIGNING_KEY_ALIAS:-androiddebugkey}"
+              echo "SIGNING_KEY_PASSWORD=${SIGNING_KEY_PASSWORD:-android}"
+              echo "SIGNING_STORE_TYPE=${SIGNING_STORE_TYPE:-PKCS12}"
+            } >> "$GITHUB_ENV"
+            echo "Using repository secret signing keystore."
+          else
+            echo "Using stable repository app/dev-debug.keystore for in-place APK upgrades."
+          fi
+
       - name: Run Unit Tests and Build Debug APK
-        # Run unit tests before building the debug APK
-        run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
+        # Run unit tests before building the debug APK; pass monotonic versionCode for in-place updates
+        run: gradle testDebugUnitTest assembleDebug -PversionCode=$((100 + GITHUB_RUN_NUMBER)) --no-daemon --stacktrace
+
+      - name: Package Web UI bundle
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          (cd webui && zip -r ../dist/webui.zip .)
+          SHA256=$(sha256sum dist/webui.zip | awk '{print $1}')
+          python3 -c "
+          import json, pathlib
+          m = json.loads(pathlib.Path('webui/manifest.json').read_text(encoding='utf-8'))
+          m['sha256'] = '$SHA256'
+          pathlib.Path('dist/manifest.json').write_text(json.dumps(m, indent=2) + '\n', encoding='utf-8')
+          "
+          cp app/build/outputs/apk/debug/app-debug.apk dist/edge-llm-server-debug.apk
+          keytool -printcert -jarfile dist/edge-llm-server-debug.apk | grep -E "Owner:|SHA256:" || true
+          ls -lh dist/
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: edge-llm-server-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: dist/
           if-no-files-found: error
           retention-days: 7
+
+  # Job 3: Publish the APK (not zipped) as a rolling pre-release with a stable, public link:
+  # https://github.com/<owner>/<repo>/releases/download/dev-latest/edge-llm-server-debug.apk
+  # CI artifacts are always zipped and need a GitHub login, which is impractical on the phone.
+  publish-dev-apk:
+    needs: android-build
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: edge-llm-server-debug-apk
+
+      - name: Replace dev-latest Pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SOURCE_REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          ls -la
+          gh release delete dev-latest --cleanup-tag --yes || true
+          gh release create dev-latest edge-llm-server-debug.apk webui.zip manifest.json \
+            --prerelease \
+            --target "$TARGET_SHA" \
+            --title "Dev build (latest CI)" \
+            --notes "Debug APK + decoupled Web UI built by CI from \`$SOURCE_REF\` at commit $TARGET_SHA. Overwritten on every build: not a release."

@@ -4,48 +4,42 @@
 
 ## Obiettivo
 
-Completare la stabilizzazione del server edge Android-native (demone FGS resiliente,
-Ktor CIO) ed evolvere verso le sessioni operative Fable 5: elaborazione dell'intero
-array `messages`, request queue FIFO serializzata, benchmark di prefill e architettura
-multi-provider con LiteRT-LM.
+Server AI edge Android-native sempre attivo (24/7 su AC/Wi-Fi, classe minima target **Galaxy S20 FE 6 GB RAM**), con:
+1. API OpenAI e Ollama complete per modelli LLM 1B–4B (`.litertlm` via LiteRT-LM, `arm64-v8a`);
+2. UI Android minimale stile appliance (`CONTROL` | `LOGS`, crash diagnostics conservata) + bootstrap HTML minimo (`/ui`) capace di scaricare e installare `webui.zip` protetto da GitHub Releases;
+3. Web UI multi-pagina disaccoppiata (`webui/`) con design moderno Dark/Light, leggibilità `16px+` (`rem`), drawer mobile a scomparsa e notifiche toast persistenti;
+4. Micro-servizi "aiutanti" indipendenti su CPU/nativo per altri LLM: Embeddings (`/v1/embeddings` + `/api/embed`), Reranker (`/v1/rerank`), Anonymizer (`/v1/anonymize` + `/v1/deanonymize`), Voice TTS (`/v1/audio/speech` + `/v1/audio/voices`) e OCR (`/v1/ocr`).
 
-**Criterio di riuscita:** APK compilato via GitHub Actions CI funzionante su
-dispositivo fisico Android; inferenza LiteRT-LM reattiva via API compatibili OpenAI
-(`/v1/chat/completions`) in background 24/7 senza crash per Doze o LMK.
+**Criterio di riuscita:** APK slim `2.4.1` (`arm64-v8a`) + `webui.zip` + `manifest.json` compilati e verificati in CI su GitHub Actions (`dev-latest`), Web UI verificata con QA interattiva su browser desktop e mobile, collaudati su dispositivo reale e pronti per successiva Release `v1.0.0` su `main`.
 
 ## Stato attuale
 
-Progetto strutturato secondo il Metodo Agorà v3.3. Implementata la Sessione S2 e stabilizzazione motore su branch `feature/request-queue`:
-1. **RequestQueue FIFO Serializzata**: Gestore single-worker della concorrenza (capacità 4 slot, timeout 120s) con esclusione mutua su `generate()` e `generateStream()`, e ritorno di HTTP 429 (`rate_limit_exceeded` / `Retry-After: 30`) sia su overflow che su timeout per OpenAI (`/v1/chat/completions`) e Ollama (`/api/chat`).
-2. **Suite di Test Unitari**: `RequestQueueTest` con 5 casi di test JUnit 4 passati con successo.
-3. **Stabilizzazione LiteRT-LM 0.16.1 & Coroutines 1.11.0**: Risolto il crash fatale `NoSuchMethodError: SendChannel.close$default` su `sendMessageAsync.onDone()` allineando esplicitamente `kotlinx-coroutines-core:1.11.0` e `kotlinx-coroutines-android:1.11.0` in `app/build.gradle.kts`. Inferenza funzionante con successo su Google Pixel 9 (8 token generati: "Ciao! Come posso aiutarti oggi?").
-4. **Parsing Stream SSE & Quick Shell Response Card**: Risolto l'output dei chunk SSE grezzi (`data: {"choices":[{"delta":...}]}`). Implementato `extractContentFromChunk` e creata la `quickShellResponseCard` con streaming testo in tempo reale, conteggio token/latenza, pulsante `[ COPY ]` e formattazione evidenziata `<<< ASSISTANT OUTPUT:` nella console test.
-5. **Bonifica Totale Cartella Modelli**: Estesa la scansione in `ModelManager.purgeCacheFiles()` affinché ogni file non `.litertlm` (inclusi residui `.bin`, `.tmp`, `.cache` lasciati da vecchie esecuzioni) presente in `/sdcard/Download/llm-server/models/` venga rimosso incondizionatamente sia all'avvio che alla chiusura.
-6. **Telemetria RAM Chiara & Trasparenza GC**: Riformattata la visualizzazione della RAM fisica in GB con indicazione della cache Linux del sistema operativo (`%.1f GB free / %.1f GB total (%d%% OS cached)`), affiancata all'Heap del processo JVM (`$usedMem MB / $maxMem MB`). Azione Trim aggiornata per quantificare con precisione i kilobyte/megabyte recuperati dal garbage collector, con nota esplicativa sul rilascio dinamico della memoria da parte del kernel Linux.
-7. **Hardware & SoC Profiling**: Integrato il rilevamento automatico delle specifiche hardware del dispositivo (`ModelManager.getHardwareProfile()`): modello esatto, SoC/Chipset, architettura e core CPU, supporto driver GPU OpenCL, versione Android. Visualizzato in una card dedicata in Tab 1 (`> DEVICE HARDWARE & SOC SPECS`).
-8. **RAM Audit & Deep Sweep (4GB Ready)**: Implementato il pulsante `[ 🔍 AUDIT & DEEP SWEEP (4GB READY) ]` e il dialog modale TUI con doppio check:
-   - Valutazione di fattibilità del modello rispetto al picco di allocazione (pesi + shader scratch GPU + KV-cache).
-   - Guida operativa per vecchi dispositivi/Samsung One UI (attivazione RAM Plus 8GB, limite processi background, profilo aereo + Wi-Fi).
-   - Esecuzione di `KILL_BACKGROUND_PROCESSES` per terminare app terze in cache, purge cache e GC forzato con riscontro numerico della RAM recuperata.
+Branch **`feature/v2-webui-edge-services`** (PR #10 verso `main`, app **`2.4.1`** / `versionCode 7` locale, `100 + GITHUB_RUN_NUMBER` in CI):
+- **Web UI `2.4.1`:** topbar e sidebar sinistra fisse al viewport (`100dvh`, scroll isolato in `<main>` anche su mobile), Overview ripulita dalle card ridondanti di navigazione, selettore **Auto-load LLM on Server Start** (default `OFF`) in pagina `LLM Engine`.
+- **Auto-load LLM opzionale (default OFF):** `LlmServerService` avvia il server HTTP senza caricare automaticamente l'LLM finché non viene abilitato esplicitamente da UI Android (`CONTROL`) o Web UI (`POST /admin/settings/auto-load`).
+- **Aggiornamenti APK in-place:** `app/dev-debug.keystore` stabile nel repo (con supporto opzionale ai secret CI) e `versionCode` monotono (`100 + GITHUB_RUN_NUMBER`), così i build CI successivi aggiornano l'app senza disinstallare.
+- **Collaudo live su Google Pixel 9 (`192.168.1.140:8080`, v2.4.0):** `test_api_suite.py` (corretto placeholder `[CF_`) superato con **11 PASS, 3 SKIP, 0 FAIL** (`/health`, `/api/version`, `/v1/models`, `/admin/status`, `/v1/anonymize` + `/v1/deanonymize`, `/v1/audio/voices` 634 voci, `/v1/audio/speech` WAV 91 KB, `/v1/ocr` ML Kit 541 ms, `/v1/chat/completions` anche SSE, `/api/chat`); 3 SKIP solo perché ONNX Embedding/Reranker non erano caricati (`all-MiniLM-L6-v2` già presente su disco).
 
 ## Prossimo passo
 
-- Eseguire commit e push su branch `feature/request-queue` (PR #8).
-- Verificare il passaggio dei test e la compilazione dell'APK debug su GitHub Actions CI (`android-ci.yml`).
-- Collaudo su Google Pixel 9 e Galaxy S20 FE:
-  - Verifica della card hardware con visualizzazione immediata di SoC, CPU core e driver OpenCL.
-  - Test del dialog `[ 🔍 AUDIT & DEEP SWEEP ]` e verifica del recupero RAM post-sweep.
-  - Verifica invio prompt e visualizzazione in chiaro del testo assistente nella Quick Shell.
+1. Eseguire `git push origin feature/v2-webui-edge-services` per avviare la CI su PR #10 e generare APK + Web UI `2.4.1` (`dev-latest`).
+2. Sul telefono fisico: eseguire un'ultima disinstallazione/reinstallazione per passare dalla vecchia chiave CI effimera al nuovo keystore stabile (`dev-debug.keystore`), poi aggiornare la Web UI a `2.4.1` da *Settings & Guides* (da `2.4.1` in poi gli APK si aggiorneranno direttamente sopra i precedenti).
+3. Quando Luigi approva il merge su `main`: cambiare `WebUiManager.DEFAULT_BASE_URL` su `webui-latest`, chiudere/unire PR #10 su `main` e creare la **Release `v1.0.0`** su GitHub.
+
+## Misure
+
+| Device | Backend | Modello | TTFT ~500 tok | TTFT ~2000 tok | TTFT ~4000 tok | Decode tok/s |
+|---|---|---|---|---|---|---|
+| — | — | — | da misurare su device | | | |
 
 ## Decisioni e vincoli attivi
 
-- Nessun build locale: ambiente host privo di JDK, Gradle e Android SDK; compilazione e test esclusivamente via GitHub Actions CI (`.github/workflows/android-ci.yml`).
-- Pipeline PR-based: ogni modifica al codice passa da feature branch, commit locale, push e apertura Pull Request verso `main` per innesco build remoto.
-- Background FGS permanente: tipo `specialUse` (API 34) con `PARTIAL_WAKE_LOCK` e `WifiLock` ad alte prestazioni per operatività 24/7.
-- Zero XML / Zero Compose: interfaccia interamente programmatica in puro Kotlin per mantenere l'APK sotto i 2.5MB e garantire riproducibilità di build.
-- LiteRT-LM confermato provider primario (`.litertlm` Gemma 4); esclusi GGUF/llama.cpp.
-- Coda richieste: single-worker FIFO RequestQueue (429 su overflow) al posto di SessionManager.
-- Licenza: PolyForm Noncommercial 1.0.0.
+- Nessun build locale: compilazione, test JVM e APK solo via GitHub Actions CI.
+- Target binario minimo `arm64-v8a`; `minSdk 29`, classe hardware minima supportata **Galaxy S20 FE (6 GB RAM)**.
+- Pubblicazione `webui-latest` protetta su `main` / `workflow_dispatch`; PR #10 lasciata aperta fino al merge manuale di Luigi (per questo `DEFAULT_BASE_URL` resta `dev-latest` fino al merge).
+- Server stateless su API LLM (`RequestQueue` single-worker + timeout `90s` per turno); lock/coda separati per Embedding, Reranker, NER, TTS e OCR.
+- Web UI `/ui` e route `/admin/*` protette da PIN LAN (default `1357`); `hf_token` inviato solo a `huggingface.co` / `hf.co`.
+- Licenza PolyForm Noncommercial 1.0.0.
 
 ## Richieste attive
 
@@ -53,18 +47,9 @@ Nessuna.
 
 ## Review
 
-Nessuna.
+PR #10 aperta per collaudo rapido su telefono reale prima di merge su `main` e tag `v1.0.0`.
 
 ## Riferimenti
 
-- [Governance Metodo](../AGENTS.md)
-- [Regole operative locali](AGENTS.md)
-- [Decision log storico](docs/decision-log.md)
-- [Stato documentale esteso](docs/project-state.md)
-- [Roadmap sessioni Fable 5](fable5/roadmap-sessioni.md)
-- [Contratto API Fable 5](fable5/architettura-api.md)
-- [Workflow CI Android](.github/workflows/android-ci.yml)
-
-## Ultimo aggiornamento
-
-2026-09-06
+- [Roadmap](docs/roadmap.md) · [Contratto API](docs/api-contract.md) · [Backlog](docs/backlog.md)
+- [Decisioni](DECISIONI.md) · [Architettura](docs/architecture.md) · [Indice docs](docs/index.md)

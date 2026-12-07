@@ -1,0 +1,6 @@
+{
+  "version": "2.4.1",
+  "min_app_version": "2.3.0",
+  "sha256": "",
+  "notes": "Fixed topbar/sidebar shell, clean Overview dashboard, optional LLM auto-load on server start"
+}

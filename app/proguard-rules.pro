@@ -11,6 +11,10 @@
 -keep class org.tensorflow.lite.** { *; }
 -dontwarn org.tensorflow.lite.**
 
+# Keep ONNX Runtime Mobile Java/JNI classes intact
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+
 # Keep Ktor content serialization JNI/reflection hooks if obfuscated
 -keepattributes Signature, *Annotation*, InnerClasses
 -keepclassmembers class * {
