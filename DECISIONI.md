@@ -130,3 +130,13 @@ Le voci superate non si cancellano: una voce successiva lo dichiara.
   3. **`README.md` & versione `2.4.0`:** aggiornato `README.md` per visibilità pubblica GitHub (`app/build.gradle.kts` `versionCode = 6`, `versionName = "2.4.0"`), mantenendo `DEFAULT_BASE_URL` su `dev-latest` finché PR #10 resta aperta (verrà commutato su `webui-latest` al momento del merge su `main` / tag `v1.0.0`).
 - **Perché:** garantire che al primo collaudo sul telefono l'utente trovi un'interfaccia già leggibile, reattiva su smartphone e verificata visivamente prima di congelare la distribuzione `v1.0.0`.
 - **Alternativa scartata:** puntare `DEFAULT_BASE_URL` a `webui-latest` prima del merge su `main`, cosa che romperebbe il bootstrap sul telefono durante il collaudo della PR #10 perché `webui-release.yml` gira solo su `main`.
+
+---
+
+## 2026-12-07 — v2.4.1: Shell Web UI fissa, auto-load LLM opzionale (default OFF) e firma APK stabile
+- **Decisione:**
+  1. **Layout Web UI `2.4.1`:** bloccati topbar e sidebar sinistra rispetto allo scroll di `<main>` (`100dvh` shell su desktop e header fisso con pillole scorrevoli su mobile) e rimosse le card di navigazione ridondanti da Overview.
+  2. **Auto-load LLM disaccoppiato dall'avvio daemon:** `LlmServerService` non carica automaticamente il modello salvato all'avvio del server HTTP salvo esplicita abilitazione (`auto_load_model_on_start`, default `false`), configurabile da `CONTROL` e da `POST /admin/settings/auto-load` nella Web UI.
+  3. **Firma debug stabile + `versionCode` monotono:** introdotto `app/dev-debug.keystore` versionato (con override opzionale via secret CI `SIGNING_KEYSTORE_BASE64`) e `-PversionCode=$((100 + GITHUB_RUN_NUMBER))` in `android-ci.yml`.
+- **Perché:** evitare consumi RAM e blocchi di 30–40s non richiesti al solo avvio del server (quando servono solo helper CPU o Web UI) ed eliminare la firma debug effimera dei runner GitHub Actions che impediva l'aggiornamento in-place dell'APK su Android.
+- **Alternativa scartata:** lasciare l'auto-load sempre attivo su startup o generare un keystore solo via GitHub Secrets non presenti (avrebbe continuato a rompere gli aggiornamenti sui build standard).

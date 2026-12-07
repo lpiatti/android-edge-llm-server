@@ -213,6 +213,7 @@ function go(page) {
   });
   const el = document.getElementById("page-" + page);
   if (el) el.classList.add("active");
+  document.querySelector("main")?.scrollTo({ top: 0, behavior: "instant" });
   if (location.hash !== "#" + page) history.replaceState(null, "", "#" + page);
   if (page === "logs") loadLogs();
   if (page === "settings") checkUiUpdates();
@@ -241,6 +242,27 @@ function setCtx(ctx) {
   [1024, 2048, 4096, 8192].forEach(c => document.getElementById("ctx" + c).classList.toggle("active", c === ctx));
 }
 
+async function setAutoLoad(enabled) {
+  try {
+    const res = await adminFetch("/admin/settings/auto-load", {
+      method: "POST",
+      body: JSON.stringify({ enabled: Boolean(enabled) })
+    });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error?.message || "Failed to update setting");
+    document.getElementById("autoLoadOffBtn")?.classList.toggle("active", !enabled);
+    document.getElementById("autoLoadOnBtn")?.classList.toggle("active", Boolean(enabled));
+    showToast({
+      title: "Startup Auto-load",
+      detail: enabled ? "LLM will auto-load when the server starts." : "Server starts without loading the LLM.",
+      kind: "ok"
+    });
+    refreshStatus();
+  } catch (e) {
+    showToast({ title: "Setting Failed", detail: e.message, kind: "err" });
+  }
+}
+
 async function refreshAll() {
   await Promise.all([refreshStatus(), refreshModels()]);
 }
@@ -265,6 +287,10 @@ async function refreshStatus() {
       hdrLlm.textContent = "LLM: unloaded";
       hdrLlm.className = "pill err";
     }
+
+    const autoLoad = Boolean(s.llm.auto_load_on_start);
+    document.getElementById("autoLoadOffBtn")?.classList.toggle("active", !autoLoad);
+    document.getElementById("autoLoadOnBtn")?.classList.toggle("active", autoLoad);
 
     const freeGb = (s.ram.avail_mb / 1024).toFixed(1);
     const totGb = (s.ram.total_mb / 1024).toFixed(1);

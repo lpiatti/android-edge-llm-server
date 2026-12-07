@@ -59,7 +59,7 @@ Legend: ✅ verified on device · 🔬 implemented + JVM-tested, device check pe
 |---|---|---|
 | `GET /health` | 🔬 | Always unauthenticated; reports model, hardware profile, active Web UI version, and `auth_required`. |
 | `GET /ui` (and `/ui/*`) | 🔬 | Multi-page decoupled Web UI served from `filesDir/webui/` (`webui.zip`) or minimal embedded bootstrap `assets/webui/index.html`. |
-| `/admin/*` | 🔬 | Remote control (`/admin/status`, `/admin/models`, `/admin/model/load`, `/admin/onnx/*`, `/admin/logs`, `/admin/crash-log`, `/admin/cache/clear`, `/admin/ui/*`, `/admin/downloads/*`, `/admin/settings/hf-token`). Protected by LAN PIN (`X-Admin-Pin`, default `1357`). |
+| `/admin/*` | 🔬 | Remote control (`/admin/status`, `/admin/models`, `/admin/model/load`, `/admin/onnx/*`, `/admin/logs`, `/admin/crash-log`, `/admin/cache/clear`, `/admin/ui/*`, `/admin/downloads/*`, `/admin/settings/hf-token`, `/admin/settings/auto-load`). Protected by LAN PIN (`X-Admin-Pin`, default `1357`). |
 
 ## 1. Statelessness (fundamental)
 

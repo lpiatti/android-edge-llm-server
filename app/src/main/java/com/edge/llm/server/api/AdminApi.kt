@@ -44,7 +44,8 @@ private data class AdminLlmStatus(
     val backend: String,
     val max_num_tokens: Int?,
     val load_time_ms: Long,
-    val error: String?
+    val error: String?,
+    val auto_load_on_start: Boolean = false
 )
 
 @Serializable
@@ -206,6 +207,9 @@ private data class AdminPinChangeRequest(val new_pin: String)
 private data class AdminHfTokenRequest(val token: String? = null)
 
 @Serializable
+private data class AdminAutoLoadRequest(val enabled: Boolean)
+
+@Serializable
 private data class AdminUiInfoResponse(
     val app_version: String,
     val is_bootstrap: Boolean,
@@ -266,7 +270,8 @@ fun Route.installAdminRoutes(
                     backend = ModelManager.activeBackend.name,
                     max_num_tokens = ModelManager.activeMaxNumTokens,
                     load_time_ms = ServerStats.modelLoadTimeMs,
-                    error = ModelManager.loadingError
+                    error = ModelManager.loadingError,
+                    auto_load_on_start = prefs.getBoolean(LlmServerService.PREF_AUTO_LOAD_MODEL_ON_START, false)
                 ),
                 ram = AdminRamStatus(
                     avail_mb = mem.availMemMb,
@@ -661,6 +666,18 @@ fun Route.installAdminRoutes(
         prefs.apply()
         ServerConsole.log(LogCategory.SERVER, if (clean == null) "HF Token cleared." else "HF Token saved.")
         call.respond(AdminOkResponse(ok = true, message = if (clean == null) "HF Token cleared." else "HF Token saved."))
+    }
+
+    post("/admin/settings/auto-load") {
+        if (!requireAdminPin(call)) return@post
+        val req = call.receive<AdminAutoLoadRequest>()
+        context.getSharedPreferences("llm_server_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(LlmServerService.PREF_AUTO_LOAD_MODEL_ON_START, req.enabled)
+            .apply()
+        val stateLabel = if (req.enabled) "ON" else "OFF"
+        ServerConsole.log(LogCategory.SERVER, "LLM auto-load on server start set to $stateLabel via Web UI.")
+        call.respond(AdminOkResponse(ok = true, message = "Auto-load on server start: $stateLabel"))
     }
 }
 

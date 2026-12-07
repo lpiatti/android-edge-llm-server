@@ -86,7 +86,7 @@ def main() -> int:
         payload={"text": "Mario Rossi CF RSSMRA85M01H501Z email mario@test.it", "use_ner": True},
     )
     anon = json.loads(body) if st == 200 else {}
-    ok_anon = st == 200 and "<CF_" in anon.get("anonymized_text", "")
+    ok_anon = st == 200 and "[CF_" in anon.get("anonymized_text", "")
     record("POST /v1/anonymize", "PASS" if ok_anon else "FAIL", f"HTTP {st}, entities={len(anon.get('entities', []))}")
     if ok_anon:
         st2, _, body2 = http_req(

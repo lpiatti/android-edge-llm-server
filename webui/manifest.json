@@ -1,6 +1,6 @@
 {
-  "version": "2.4.0",
+  "version": "2.4.1",
   "min_app_version": "2.3.0",
   "sha256": "",
-  "notes": "Modern responsive UI design (rem scale, dark/light themes, mobile drawer, persistent download toasts)"
+  "notes": "Fixed topbar/sidebar shell, clean Overview dashboard, optional LLM auto-load on server start"
 }

@@ -66,9 +66,32 @@ jobs:
           gradle-version: '8.4'
           cache-overwrite-existing: true
 
+      - name: Prepare APK Signing Keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_STORE_TYPE: ${{ secrets.SIGNING_STORE_TYPE }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$SIGNING_KEYSTORE_BASE64" ]]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/ci-signing.keystore"
+            {
+              echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/ci-signing.keystore"
+              echo "SIGNING_STORE_PASSWORD=${SIGNING_STORE_PASSWORD:-android}"
+              echo "SIGNING_KEY_ALIAS=${SIGNING_KEY_ALIAS:-androiddebugkey}"
+              echo "SIGNING_KEY_PASSWORD=${SIGNING_KEY_PASSWORD:-android}"
+              echo "SIGNING_STORE_TYPE=${SIGNING_STORE_TYPE:-PKCS12}"
+            } >> "$GITHUB_ENV"
+            echo "Using repository secret signing keystore."
+          else
+            echo "Using stable repository app/dev-debug.keystore for in-place APK upgrades."
+          fi
+
       - name: Run Unit Tests and Build Debug APK
-        # Run unit tests before building the debug APK
-        run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
+        # Run unit tests before building the debug APK; pass monotonic versionCode for in-place updates
+        run: gradle testDebugUnitTest assembleDebug -PversionCode=$((100 + GITHUB_RUN_NUMBER)) --no-daemon --stacktrace
 
       - name: Package Web UI bundle
         run: |
@@ -83,6 +106,7 @@ jobs:
           pathlib.Path('dist/manifest.json').write_text(json.dumps(m, indent=2) + '\n', encoding='utf-8')
           "
           cp app/build/outputs/apk/debug/app-debug.apk dist/edge-llm-server-debug.apk
+          keytool -printcert -jarfile dist/edge-llm-server-debug.apk | grep -E "Owner:|SHA256:" || true
           ls -lh dist/
 
       - name: Upload Debug APK Artifact

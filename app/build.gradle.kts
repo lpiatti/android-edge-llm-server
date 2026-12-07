@@ -27,9 +27,11 @@ android {
         // Target SDK set to 34 (Android 14.0) to comply with modern background service policies
         targetSdk = 34
         
-        // Version codes for app updates
-        versionCode = 6
-        versionName = "2.4.0"
+        val ciVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull()
+
+        // Version codes for app updates (monotonic in CI via -PversionCode)
+        versionCode = ciVersionCode ?: 7
+        versionName = "2.4.1"
 
         // Package only 64-bit ARM native libs (shrinks APK from ~210 MB to ~55 MB)
         ndk {
@@ -39,7 +41,29 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val envKeystore = System.getenv("SIGNING_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+            if (envKeystore != null) {
+                storeFile = file(envKeystore)
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: "android"
+                System.getenv("SIGNING_STORE_TYPE")?.takeIf { it.isNotBlank() }?.let { storeType = it }
+            } else {
+                storeFile = file("dev-debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+                storeType = "PKCS12"
+            }
+        }
+    }
+
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

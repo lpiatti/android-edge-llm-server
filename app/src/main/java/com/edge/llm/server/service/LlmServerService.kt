@@ -44,6 +44,7 @@ class LlmServerService : Service() {
         const val CHANNEL_ID = "llm_server_channel"
         const val CHANNEL_NAME = "Edge LLM Daemon Service"
         const val ACTION_STOP = "com.edge.llm.server.service.ACTION_STOP"
+        const val PREF_AUTO_LOAD_MODEL_ON_START = "auto_load_model_on_start"
         
         @Volatile
         var isServiceRunning = false
@@ -125,57 +126,62 @@ class LlmServerService : Service() {
         // 3. Launch Ktor embedded HTTP Server
         startHttpServer()
 
-        // Auto-load model configuration from SharedPreferences on service startup
-        val isMock = prefs.getBoolean("is_mock_engine", true)
-        val savedBackendStr = prefs.getString("selected_backend", null)
-        val backend = when (savedBackendStr?.uppercase()) {
-            "GPU" -> InferenceBackend.GPU
-            "NPU" -> InferenceBackend.NPU
-            "CPU" -> InferenceBackend.CPU
-            else -> if (prefs.getBoolean("is_gpu_backend", false)) InferenceBackend.GPU else InferenceBackend.CPU
-        }
-        val modelPath = prefs.getString("selected_model_path", null)
-        val maxNumTokens = prefs.getInt("max_num_tokens", ModelManager.DEFAULT_MAX_NUM_TOKENS)
-            .takeIf { it > 0 } ?: ModelManager.DEFAULT_MAX_NUM_TOKENS
+        // Optional auto-load model configuration from SharedPreferences on service startup (default OFF)
+        val autoLoadOnStart = prefs.getBoolean(PREF_AUTO_LOAD_MODEL_ON_START, false)
+        if (!autoLoadOnStart) {
+            ServerConsole.log("LlmServerService: Auto-load LLM on startup is OFF. Load a model manually from CONTROL or /ui when needed.")
+        } else {
+            val isMock = prefs.getBoolean("is_mock_engine", true)
+            val savedBackendStr = prefs.getString("selected_backend", null)
+            val backend = when (savedBackendStr?.uppercase()) {
+                "GPU" -> InferenceBackend.GPU
+                "NPU" -> InferenceBackend.NPU
+                "CPU" -> InferenceBackend.CPU
+                else -> if (prefs.getBoolean("is_gpu_backend", false)) InferenceBackend.GPU else InferenceBackend.CPU
+            }
+            val modelPath = prefs.getString("selected_model_path", null)
+            val maxNumTokens = prefs.getInt("max_num_tokens", ModelManager.DEFAULT_MAX_NUM_TOKENS)
+                .takeIf { it > 0 } ?: ModelManager.DEFAULT_MAX_NUM_TOKENS
 
-        if (!isMock && ModelManager.hasStaleLoadingMarker(filesDir)) {
-            // The last native load killed the process: do not retry automatically (crash loop on boot).
-            ServerConsole.log("LlmServerService: Previous model load was interrupted (likely OOM). Auto-restore skipped; load the model manually from CONTROL or /ui.")
-        } else if (!ModelManager.isModelLoaded && !ModelManager.isLoading) {
-            ServerConsole.log("LlmServerService: Auto-restoring saved model (isMock=$isMock, path=$modelPath, backend=$backend, ctx=$maxNumTokens)...")
-            Thread {
-                try {
-                    kotlinx.coroutines.runBlocking {
-                        ModelManager.loadModel(
-                            modelPath = modelPath,
-                            useMock = isMock,
-                            backend = backend,
-                            maxNumTokens = maxNumTokens,
-                            context = this@LlmServerService
-                        )
-                    }
-                    ServerConsole.log("LlmServerService: Saved model auto-restored successfully.")
-                } catch (e: Exception) {
-                    val errorMsg = e.message ?: e.toString()
-                    ServerConsole.log("LlmServerService: Failed to auto-restore saved model: $errorMsg")
-                    
-                    // Write failure to crash_log.txt so it shows in UI
+            if (!isMock && ModelManager.hasStaleLoadingMarker(filesDir)) {
+                // The last native load killed the process: do not retry automatically (crash loop on boot).
+                ServerConsole.log("LlmServerService: Previous model load was interrupted (likely OOM). Auto-restore skipped; load the model manually from CONTROL or /ui.")
+            } else if (!ModelManager.isModelLoaded && !ModelManager.isLoading) {
+                ServerConsole.log("LlmServerService: Auto-restoring saved model (isMock=$isMock, path=$modelPath, backend=$backend, ctx=$maxNumTokens)...")
+                Thread {
                     try {
-                        val file = java.io.File(filesDir, "crash_log.txt")
-                        java.io.FileOutputStream(file).use { fos ->
-                            java.io.PrintStream(fos).use { ps ->
-                                ps.println("ENGINE AUTO-RESTORE FAILURE - ${java.util.Date()}")
-                                ps.println("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})")
-                                ps.println("Backend: $backend | CTX: $maxNumTokens")
-                                ps.println("Error: $errorMsg")
-                                if (backend == InferenceBackend.GPU) {
-                                    ps.println("\nTip: Auto-restore failed in GPU mode. Try launching CPU mode or lower CTX (1K/2K).")
+                        kotlinx.coroutines.runBlocking {
+                            ModelManager.loadModel(
+                                modelPath = modelPath,
+                                useMock = isMock,
+                                backend = backend,
+                                maxNumTokens = maxNumTokens,
+                                context = this@LlmServerService
+                            )
+                        }
+                        ServerConsole.log("LlmServerService: Saved model auto-restored successfully.")
+                    } catch (e: Exception) {
+                        val errorMsg = e.message ?: e.toString()
+                        ServerConsole.log("LlmServerService: Failed to auto-restore saved model: $errorMsg")
+                        
+                        // Write failure to crash_log.txt so it shows in UI
+                        try {
+                            val file = java.io.File(filesDir, "crash_log.txt")
+                            java.io.FileOutputStream(file).use { fos ->
+                                java.io.PrintStream(fos).use { ps ->
+                                    ps.println("ENGINE AUTO-RESTORE FAILURE - ${java.util.Date()}")
+                                    ps.println("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})")
+                                    ps.println("Backend: $backend | CTX: $maxNumTokens")
+                                    ps.println("Error: $errorMsg")
+                                    if (backend == InferenceBackend.GPU) {
+                                        ps.println("\nTip: Auto-restore failed in GPU mode. Try launching CPU mode or lower CTX (1K/2K).")
+                                    }
                                 }
                             }
-                        }
-                    } catch (ex: Exception) {}
-                }
-            }.start()
+                        } catch (ex: Exception) {}
+                    }
+                }.start()
+            }
         }
 
         return START_STICKY

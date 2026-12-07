@@ -10,20 +10,21 @@ Server AI edge Android-native sempre attivo (24/7 su AC/Wi-Fi, classe minima tar
 3. Web UI multi-pagina disaccoppiata (`webui/`) con design moderno Dark/Light, leggibilità `16px+` (`rem`), drawer mobile a scomparsa e notifiche toast persistenti;
 4. Micro-servizi "aiutanti" indipendenti su CPU/nativo per altri LLM: Embeddings (`/v1/embeddings` + `/api/embed`), Reranker (`/v1/rerank`), Anonymizer (`/v1/anonymize` + `/v1/deanonymize`), Voice TTS (`/v1/audio/speech` + `/v1/audio/voices`) e OCR (`/v1/ocr`).
 
-**Criterio di riuscita:** APK slim `2.4.0` (`arm64-v8a`) + `webui.zip` + `manifest.json` compilati e verificati in CI su GitHub Actions (`dev-latest`), Web UI verificata con QA interattiva su browser desktop e mobile, pronti per rapido collaudo su telefono e successiva Release `v1.0.0` su `main`.
+**Criterio di riuscita:** APK slim `2.4.1` (`arm64-v8a`) + `webui.zip` + `manifest.json` compilati e verificati in CI su GitHub Actions (`dev-latest`), Web UI verificata con QA interattiva su browser desktop e mobile, collaudati su dispositivo reale e pronti per successiva Release `v1.0.0` su `main`.
 
 ## Stato attuale
 
-Branch **`feature/v2-webui-edge-services`** (PR #10 verso `main`, app **`2.4.0`** / `versionCode 6` — **RUN 2 completato**):
-- **Web UI `2.4.0` (UI Design Overhaul):** tipografia fluida `rem` (`16px` base), temi **Dark / Light** commutabili, sidebar raggruppata (*Core / AI Services / System*), drawer mobile a scomparsa (`< 860px`) con header a due righe pulite e zero sovrapposizioni, toast accessibili a completamento download con CTA `Load Now →`, bottoni `Copy curl`, badge `Installed ✓` su Model Hub e anteprima immagine su OCR.
-- **Bootstrap HTML aggiornato:** [`app/src/main/assets/webui/index.html`](app/src/main/assets/webui/index.html) allineato allo stile moderno con selettore rapido `Dev Latest` / `Stable Main`.
-- **Verifica visiva & funzionale in browser reale:** superata su `127.0.0.1:8787/ui` sia su Desktop (`1280×800`, 4 KPI allineate) che su Mobile (`390×844`, topbar e drawer puliti, overflow orizzontale zero, `0` errori console), M4 Tool Calling `4/4 PASSED`, Voice TTS e Reranker.
-- **`README.md` pronto per pubblicazione:** aggiornato con matrice endpoint completa, Quick Start, guida Galaxy S20 FE e architettura di sicurezza.
+Branch **`feature/v2-webui-edge-services`** (PR #10 verso `main`, app **`2.4.1`** / `versionCode 7` locale, `100 + GITHUB_RUN_NUMBER` in CI):
+- **Web UI `2.4.1`:** topbar e sidebar sinistra fisse al viewport (`100dvh`, scroll isolato in `<main>` anche su mobile), Overview ripulita dalle card ridondanti di navigazione, selettore **Auto-load LLM on Server Start** (default `OFF`) in pagina `LLM Engine`.
+- **Auto-load LLM opzionale (default OFF):** `LlmServerService` avvia il server HTTP senza caricare automaticamente l'LLM finché non viene abilitato esplicitamente da UI Android (`CONTROL`) o Web UI (`POST /admin/settings/auto-load`).
+- **Aggiornamenti APK in-place:** `app/dev-debug.keystore` stabile nel repo (con supporto opzionale ai secret CI) e `versionCode` monotono (`100 + GITHUB_RUN_NUMBER`), così i build CI successivi aggiornano l'app senza disinstallare.
+- **Collaudo live su Google Pixel 9 (`192.168.1.140:8080`, v2.4.0):** `test_api_suite.py` (corretto placeholder `[CF_`) superato con **11 PASS, 3 SKIP, 0 FAIL** (`/health`, `/api/version`, `/v1/models`, `/admin/status`, `/v1/anonymize` + `/v1/deanonymize`, `/v1/audio/voices` 634 voci, `/v1/audio/speech` WAV 91 KB, `/v1/ocr` ML Kit 541 ms, `/v1/chat/completions` anche SSE, `/api/chat`); 3 SKIP solo perché ONNX Embedding/Reranker non erano caricati (`all-MiniLM-L6-v2` già presente su disco).
 
 ## Prossimo passo
 
-1. Breve collaudo di Luigi sul telefono fisico con APK `2.4.0` (`dev-latest`), aggiornamento Web UI `2.4.0` e `python scripts/test_api_suite.py http://<IP>:8080`.
-2. Quando Luigi approva il merge su `main`: cambiare `WebUiManager.DEFAULT_BASE_URL` su `webui-latest`, chiudere/unire PR #10 su `main` e creare la **Release `v1.0.0`** su GitHub.
+1. Eseguire `git push origin feature/v2-webui-edge-services` per avviare la CI su PR #10 e generare APK + Web UI `2.4.1` (`dev-latest`).
+2. Sul telefono fisico: eseguire un'ultima disinstallazione/reinstallazione per passare dalla vecchia chiave CI effimera al nuovo keystore stabile (`dev-debug.keystore`), poi aggiornare la Web UI a `2.4.1` da *Settings & Guides* (da `2.4.1` in poi gli APK si aggiorneranno direttamente sopra i precedenti).
+3. Quando Luigi approva il merge su `main`: cambiare `WebUiManager.DEFAULT_BASE_URL` su `webui-latest`, chiudere/unire PR #10 su `main` e creare la **Release `v1.0.0`** su GitHub.
 
 ## Misure
 

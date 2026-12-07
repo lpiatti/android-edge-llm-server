@@ -183,19 +183,23 @@ textarea {
 /* App Shell */
 .shell {
   display: flex;
-  min-block-size: 100dvh;
+  block-size: 100dvh;
+  overflow: clip;
 }
 
 aside#sidebar {
   width: 262px;
   flex-shrink: 0;
+  block-size: 100%;
   background: var(--bg-elev);
   border-inline-end: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  padding: max(1rem, env(safe-area-inset-top, 0px)) 0.85rem max(1rem, env(safe-area-inset-bottom, 0px));
-  gap: 0.25rem;
+  padding: max(0.85rem, env(safe-area-inset-top, 0px)) 0.85rem max(0.85rem, env(safe-area-inset-bottom, 0px));
+  gap: 0.15rem;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .brand {
@@ -203,9 +207,9 @@ aside#sidebar {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.4rem 0.65rem 0.9rem;
+  padding: 0.35rem 0.65rem 0.75rem;
   border-bottom: 1px solid var(--border);
-  margin-bottom: 0.4rem;
+  margin-bottom: 0.3rem;
 }
 
 .brand-title {
@@ -239,7 +243,7 @@ aside#sidebar {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
-  padding: 0.8rem 0.65rem 0.25rem;
+  padding: 0.55rem 0.65rem 0.2rem;
 }
 
 .nav-btn {
@@ -250,7 +254,7 @@ aside#sidebar {
   background: transparent;
   border: 1px solid transparent;
   color: var(--muted);
-  padding: 0.55rem 0.75rem;
+  padding: 0.45rem 0.75rem;
   border-radius: var(--radius-sm);
   text-align: start;
   font-size: 0.95rem;
@@ -293,12 +297,13 @@ aside#sidebar {
   flex: 1;
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  block-size: 100%;
+  min-inline-size: 0;
+  overflow: clip;
 }
 
 header.topbar {
-  position: sticky;
-  top: 0;
+  flex-shrink: 0;
   z-index: 20;
   display: flex;
   flex-wrap: wrap;
@@ -376,14 +381,19 @@ header.topbar {
 }
 
 main {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 1.5rem max(1.25rem, env(safe-area-inset-right, 0px)) max(3rem, env(safe-area-inset-bottom, 0px)) max(1.25rem, env(safe-area-inset-left, 0px));
-  max-width: 1120px;
   width: 100%;
-  margin: 0 auto;
 }
 
 .page {
   display: none;
+  max-inline-size: 1120px;
+  margin-inline: auto;
 }
 
 .page.active {
@@ -446,18 +456,6 @@ p.page-sub {
 
 .card-head h3 {
   margin: 0;
-}
-
-.nav-card {
-  cursor: pointer;
-  text-align: start;
-  transition: border-color 0.15s, transform 0.12s, box-shadow 0.15s;
-}
-
-.nav-card:hover {
-  border-color: var(--brand);
-  transform: translateY(-2px);
-  box-shadow: var(--shadow);
 }
 
 .metric {
@@ -844,9 +842,8 @@ details.card[open] summary {
 /* Mobile slide-over drawer */
 @media (max-width: 860px) {
   header.topbar {
-    position: static;
-    padding: max(0.65rem, env(safe-area-inset-top, 0px)) 0.9rem 0.7rem;
-    gap: 0.55rem;
+    padding: max(0.55rem, env(safe-area-inset-top, 0px)) 0.9rem 0.55rem;
+    gap: 0.45rem;
   }
 
   .topbar-left {
@@ -866,10 +863,19 @@ details.card[open] summary {
   .pills {
     order: 3;
     flex: 1 0 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
     gap: 0.35rem;
   }
 
+  .pills::-webkit-scrollbar {
+    display: none;
+  }
+
   .pill {
+    flex-shrink: 0;
+    white-space: nowrap;
     font-size: 0.76rem;
     padding: 0.22rem 0.55rem;
   }
@@ -885,10 +891,12 @@ details.card[open] summary {
     inset-block: 0;
     inset-inline-start: 0;
     z-index: 50;
+    block-size: 100dvh;
     width: min(82dvw, 18.5rem);
     transform: translateX(-105%);
     transition: transform 0.2s ease;
     box-shadow: var(--shadow);
+    overscroll-behavior: contain;
   }
 
   aside#sidebar.open {

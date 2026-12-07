@@ -82,6 +82,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var backendGpuPill: Button
     private lateinit var backendNpuPill: Button
     private lateinit var ctxPills: Map<Int, Button>
+    private lateinit var autoLoadOffPill: Button
+    private lateinit var autoLoadOnPill: Button
     private lateinit var ramAuditLabel: TextView
     private lateinit var cacheStatusLabel: TextView
     private lateinit var loadModelBtn: Button
@@ -92,6 +94,7 @@ class MainActivity : AppCompatActivity() {
     private var isMockEngineSelected = false
     private var selectedBackend = InferenceBackend.GPU
     private var selectedMaxNumTokens = ModelManager.DEFAULT_MAX_NUM_TOKENS
+    private var autoLoadOnStart = false
 
     // Edge Helpers summary card
     private lateinit var edgeSummaryLabel: TextView
@@ -572,6 +575,20 @@ class MainActivity : AppCompatActivity() {
         ctxPills = ctxMap
         engineCard.addView(ctxRow)
 
+        engineCard.addView(TextView(this).apply {
+            text = "Auto-load LLM on server start:"
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, 0, 0, 4)
+        })
+        val autoLoadRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, 10) }
+        autoLoadOffPill = pillButton("Auto-load: OFF") { setAutoLoadOnStart(false) }
+        autoLoadOnPill = pillButton("Auto-load: ON") { setAutoLoadOnStart(true) }
+        autoLoadRow.addView(autoLoadOffPill, weightedParams(8))
+        autoLoadRow.addView(autoLoadOnPill, weightedParams(0))
+        engineCard.addView(autoLoadRow)
+
         ramAuditLabel = TextView(this).apply {
             textSize = 10.5f
             typeface = Typeface.MONOSPACE
@@ -683,6 +700,8 @@ class MainActivity : AppCompatActivity() {
         val savedCtx = p.getInt("max_num_tokens", ModelManager.DEFAULT_MAX_NUM_TOKENS)
             .let { if (it in listOf(1024, 2048, 4096, 8192)) it else ModelManager.DEFAULT_MAX_NUM_TOKENS }
         setCtx(savedCtx)
+
+        setAutoLoadOnStart(p.getBoolean(LlmServerService.PREF_AUTO_LOAD_MODEL_ON_START, false))
 
         val path = p.getString("selected_model_path", null)
         if (path != null && File(path).exists()) {
@@ -802,6 +821,13 @@ class MainActivity : AppCompatActivity() {
         updateModelAuditText()
     }
 
+    private fun setAutoLoadOnStart(enabled: Boolean) {
+        autoLoadOnStart = enabled
+        prefs().edit().putBoolean(LlmServerService.PREF_AUTO_LOAD_MODEL_ON_START, enabled).apply()
+        if (::autoLoadOffPill.isInitialized) stylePill(autoLoadOffPill, !enabled)
+        if (::autoLoadOnPill.isInitialized) stylePill(autoLoadOnPill, enabled)
+    }
+
     private fun updateModelAuditText() {
         if (!::ramAuditLabel.isInitialized) return
         if (isMockEngineSelected) {
@@ -847,6 +873,9 @@ class MainActivity : AppCompatActivity() {
 
         loadModelBtn.setVisualEnabled(!ModelManager.isLoading)
         unloadModelBtn.setVisualEnabled(ModelManager.isModelLoaded && !ModelManager.isLoading)
+        autoLoadOnStart = prefs().getBoolean(LlmServerService.PREF_AUTO_LOAD_MODEL_ON_START, false)
+        if (::autoLoadOffPill.isInitialized) stylePill(autoLoadOffPill, !autoLoadOnStart)
+        if (::autoLoadOnPill.isInitialized) stylePill(autoLoadOnPill, autoLoadOnStart)
 
         val embText = if (OnnxEmbeddingEngine.isLoaded) {
             "${OnnxEmbeddingEngine.activeModelName} (${OnnxEmbeddingEngine.embeddingDimension}d)"

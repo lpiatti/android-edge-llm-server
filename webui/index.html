@@ -114,7 +114,7 @@
       <!-- DASHBOARD -->
       <section id="page-dashboard" class="page active">
         <h1 class="page-title">Overview</h1>
-        <p class="page-sub">Live status of your Android edge AI server node. Pick a capability card below.</p>
+        <p class="page-sub">Live status of your Android edge AI server node.</p>
         <div id="hwAdviceBanner" class="notice hidden"></div>
         <div id="globalDlBanner" class="card hidden">
           <div class="card-head">
@@ -149,18 +149,6 @@
             <div id="dRerank" class="mono-sub">Reranker: Unloaded | TTS/OCR: Ready</div>
             <div id="dCache" class="mono-sub">GPU Cache: 0 MB</div>
           </div>
-        </div>
-
-        <div class="grid">
-          <button type="button" class="card nav-card" onclick="go('llm')"><h3>LLM Engine &rarr;</h3><div class="sub">Load 1B–4B .litertlm models (CPU / GPU / NPU) and manage the 1-model cache slot.</div></button>
-          <button type="button" class="card nav-card" onclick="go('chat')"><h3>Chat Tester &rarr;</h3><div class="sub">Streaming chat tester with live TTFT &amp; decode tok/s telemetry.</div></button>
-          <button type="button" class="card nav-card" onclick="go('pii')"><h3>PII Anonymizer &rarr;</h3><div class="sub">Mask Italian CF, P.IVA, IBAN, Email, Phone &amp; optional ONNX NER entities before cloud LLMs.</div></button>
-          <button type="button" class="card nav-card" onclick="go('embeddings')"><h3>Embeddings &rarr;</h3><div class="sub">Local CPU ONNX embeddings via /v1/embeddings and Ollama /api/embed.</div></button>
-          <button type="button" class="card nav-card" onclick="go('reranker')"><h3>Reranker &rarr;</h3><div class="sub">Cross-Encoder document relevance ranking via /v1/rerank.</div></button>
-          <button type="button" class="card nav-card" onclick="go('tts')"><h3>Voice TTS &rarr;</h3><div class="sub">Offline Android speech synthesis via /v1/audio/speech (WAV).</div></button>
-          <button type="button" class="card nav-card" onclick="go('ocr')"><h3>OCR &rarr;</h3><div class="sub">On-device ML Kit text extraction from images via /v1/ocr.</div></button>
-          <button type="button" class="card nav-card" onclick="go('hub')"><h3>Model Hub &rarr;</h3><div class="sub">1-click verified Hugging Face downloads for ONNX &amp; .litertlm models.</div></button>
-          <button type="button" class="card nav-card" onclick="go('diagnostics')"><h3>Diagnostics &rarr;</h3><div class="sub">M1 prefill benchmark (500–4000 tok), M4 4/4 tool-calling self-test, and crash log.</div></button>
         </div>
       </section>
 
@@ -200,6 +188,18 @@
                 <button id="ctx4096" onclick="setCtx(4096)">4K</button>
                 <button id="ctx8192" onclick="setCtx(8192)">8K</button>
               </div>
+            </div>
+          </div>
+          <div class="row" style="margin-bottom:0.95rem;">
+            <div>
+              <label>Auto-load LLM on Server Start</label>
+              <div class="seg">
+                <button id="autoLoadOffBtn" class="active" onclick="setAutoLoad(false)">OFF (Manual)</button>
+                <button id="autoLoadOnBtn" onclick="setAutoLoad(true)">ON (Auto)</button>
+              </div>
+            </div>
+            <div class="col">
+              <div class="sub">When OFF, starting the HTTP server keeps RAM free until you click Load Model.</div>
             </div>
           </div>
           <div class="row">
